@@ -2529,7 +2529,8 @@ export class LumenPdfView extends FileView {
       });
     }
     const actions = palette.createDiv({ cls: "lumod-palette-actions" });
-    actions.append(iconButton("tag", "Highlight and add tags", () => this.commitAndEdit("highlight", color, ".lumod-tags-input")));
+    // As in ePub Reader, highlights saved this way are also listed in the book note's Quotes property.
+    actions.append(iconButton("tag", "Highlight and add tags", () => this.commitAndEdit("highlight", color, ".lumod-tags-input", { listedInQuotes: true })));
     actions.append(iconButton("notebook-pen", "Highlight and add note", () => this.commitAndEdit("highlight", color, ".lumod-note-input")));
     actions.append(iconButton("copy", "Copy selected text", () => {
       void this.writeClipboard(pendingSelection.quote);
@@ -2660,12 +2661,12 @@ export class LumenPdfView extends FileView {
   }
 
   /** Marks the selection, opens its editor and puts the cursor in the field `selector` names (tags or note). */
-  private commitAndEdit(style: MarkStyle, color: string, selector: string): void {
-    if (!this.commitSelection(style, color, true)) return;
+  private commitAndEdit(style: MarkStyle, color: string, selector: string, flags?: Pick<PdfAnnotation, "listedInQuotes">): void {
+    if (!this.commitSelection(style, color, true, undefined, flags)) return;
     window.setTimeout(() => this.editor?.querySelector<HTMLElement>(selector)?.focus(), 0);
   }
 
-  private commitSelection(style: MarkStyle, color: string, openEditor: boolean, extra?: Pick<PdfAnnotation, "note" | "tags">): PdfAnnotation | null {
+  private commitSelection(style: MarkStyle, color: string, openEditor: boolean, extra?: Pick<PdfAnnotation, "note" | "tags">, flags?: Pick<PdfAnnotation, "listedInQuotes">): PdfAnnotation | null {
     if (!this.selection || !this.bundle) return null;
     let first: PdfAnnotation | null = null;
     // A selection across a page break is one logical annotation: the parts on
@@ -2675,6 +2676,7 @@ export class LumenPdfView extends FileView {
       const annotation = newAnnotation(page, rects, this.selection.quote, color, style);
       if (first) annotation.groupId = first.id;
       if (extra) Object.assign(annotation, { note: extra.note, tags: extra.tags.slice() });
+      if (flags?.listedInQuotes) annotation.listedInQuotes = true;
       this.index.put(annotation);
       this.bundle.repository.queue({ op: "put", annotation });
       this.renderMarks(page);

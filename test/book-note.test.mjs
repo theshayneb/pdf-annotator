@@ -50,8 +50,9 @@ function lookupFor(links) {
 function index(...quotes) {
   const result = new model.AnnotationIndex();
   quotes.forEach((quote, number) => result.put({
+    ...(quote.startsWith("TAG:") ? { listedInQuotes: true, tags: ["dune"] } : {}),
     id: `h${number}`, kind: "text", page: number + 1, rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.02 }],
-    quote, note: "", tags: [], color: "#ffd43b", style: "highlight", createdAt: 1_000 + number, updatedAt: 1_000 + number,
+    quote: quote.replace(/^TAG:/, ""), note: "", tags: quote.startsWith("TAG:") ? ["dune"] : [], color: "#ffd43b", style: "highlight", createdAt: 1_000 + number, updatedAt: 1_000 + number,
   }));
   return result;
 }
@@ -145,6 +146,15 @@ describe("exporting into your book note", () => {
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
     assert.equal(await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], undefined, true), "Dune.md");
     assert.ok(vault.text.get("Dune.md").includes("%% lumen-sidecar-end"));
+  });
+
+  it("lists highlights saved with the Tag button in the book note's Quotes property", async () => {
+    const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK });
+    const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
+    await exporter.writeSidecar(vault, pdf, index("TAG:Fear is the mind-killer", "Not tagged"), "callout", {}, [], undefined, true);
+    const note = vault.text.get("Books/Dune.md");
+    assert.ok(note.startsWith('---\nAttachments:\n  - "[[Library/Dune.pdf]]"\nQuotes:\n  - "Fear is the mind-killer #quote #dune"\n---\n'));
+    assert.equal(note.includes("Not tagged #quote\""), false);
   });
 
   it("adds the callout at the end of a book note that has none", () => {

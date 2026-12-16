@@ -4,6 +4,8 @@ import { annotationUri } from "./links";
 import { colorName, hasCustomColorName, orderColors } from "./model";
 import type { ColorNames } from "./model";
 import type { AnnotationIndex, PdfAnnotation } from "./model";
+import { loadQuoteRecord, saveQuoteRecord } from "./device";
+import { QuoteCandidate, quoteEntry, quotesFor, QuoteRecord, readQuotesFromFrontmatter, setQuotesInFrontmatter } from "./quotes-property";
 import { areaImageName } from "./storage";
 import { byColorLines, calloutLine, calloutLines, CALLOUT_HEADER, CALLOUT_ITEM_PREFIX, LayoutEntry, NoteLayout } from "./note-layout";
 
@@ -183,6 +185,36 @@ async function layoutBody(index: AnnotationIndex, pdf: TFile, vaultName: string,
   }
   const colors = orderColors(Array.from(new Set(entries.filter(entry => entry.anchor.kind !== "page-note").map(entry => entry.anchor.color))), names, order);
   return byColorLines(entries.map(entry => layoutEntry(entry, vaultName, pdf.path)), colors, color => markdownColorName(color, names));
+}
+
+/** The PDF's text highlights as `Quotes` sees them, one per logical highlight. */
+async function quoteCandidates(index: AnnotationIndex): Promise<QuoteCandidate[]> {
+  return (await exportEntries(index))
+    .filter(entry => entry.anchor.kind !== "page-note" && entry.anchor.kind !== "area")
+    .map(({ anchor, members }) => ({
+      id: anchor.groupId || anchor.id,
+      entry: quoteEntry(Array.from(new Set(members
+        .filter(item => item.kind === "text" && item.quote.trim())
+        .map(item => item.quote.replace(/\s+/g, " ").trim()))).join(" … "), members.find(item => item.tags.length)?.tags ?? []),
+      listed: members.some(item => item.listedInQuotes),
+      createdAt: anchor.createdAt,
+    }));
+}
+
+/**
+ * `content` with its `Quotes` property brought up to date (as ePub Reader keeps
+ * it), and this device's new record of what it wrote there. A `Quotes` written
+ * in a form that can't be read safely is left alone.
+ */
+function withQuotes(content: string, path: string, candidates: QuoteCandidate[]): { content: string; record: QuoteRecord | null } {
+  const current = readQuotesFromFrontmatter(content);
+  if (current === null) {
+    console.warn(`PDF Annotator left Quotes in ${path} alone: write it as a list, one entry per line.`);
+    return { content, record: null };
+  }
+  const { quotes, record } = quotesFor(candidates, current, loadQuoteRecord(path));
+  if (!quotes) return { content, record };
+  return { content: setQuotesInFrontmatter(content, quotes) ?? content, record };
 }
 
 /** Markdown for a sidecar note in the PDF's layout: headings by color, or the quotes callout. */
@@ -563,12 +595,19 @@ export async function writeSidecar(vault: Vault, pdf: TFile, index: AnnotationIn
   const target = byHand ? await exportTarget(vault, pdf, lookup) : await existingTarget(vault, pdf, lookup) ?? await exportTarget(vault, pdf, lookup);
   const { path } = target;
   const existing = vault.getAbstractFileByPath(path);
+  const candidates = await quoteCandidates(index);
+  let record: QuoteRecord | null = null;
+  const finish = (content: string): string => {
+    const result = withQuotes(content, path, candidates);
+    record = result.record;
+    return result.content;
+  };
   if (target.kind === "book") {
     if (!(existing instanceof TFile)) throw new Error(`${path} could not be found.`);
     const body = await layoutBody(index, pdf, vault.getName(), layout, names, order);
     const current = await vault.read(existing);
-    if (bookNoteWith(current, layout, body) === current) return path;
-    await vault.process(existing, content => bookNoteWith(content, layout, body));
+    if (finish(bookNoteWith(current, layout, body)) !== current) await vault.process(existing, content => finish(bookNoteWith(content, layout, body)));
+    if (record) saveQuoteRecord(path, record);
     return path;
   }
   const generated = await renderSidecarMarkdown(index, pdf, vault.getName(), layout, names, order);
@@ -577,20 +616,24 @@ export async function writeSidecar(vault: Vault, pdf: TFile, index: AnnotationIn
     const current = await vault.read(existing);
     const currentNamed = (existing.parent?.isRoot() ?? true) && /^(.*?)(?: \d+)?$/.exec(existing.basename)?.[1] === pdf.basename;
     if (ownsPdf(current, path, pdf, lookup, currentNamed || current.includes(SIDECAR_END_PREFIX))
-      && keptProperties(current, generated) + keptText(current) === current) return path;
+      && finish(keptProperties(current, generated) + keptText(current)) === current) {
+      if (record) saveQuoteRecord(path, record);
+      return path;
+    }
     let changed = false;
     await vault.process(existing, content => {
       // Checked again in case the note changed since it was found.
       const named = (existing.parent?.isRoot() ?? true) && /^(.*?)(?: \d+)?$/.exec(existing.basename)?.[1] === pdf.basename;
       if (!ownsPdf(content, path, pdf, lookup, named || content.includes(SIDECAR_END_PREFIX))) return content;
       changed = true;
-      return keptProperties(content, generated) + keptText(content);
+      return finish(keptProperties(content, generated) + keptText(content));
     });
     if (!changed) throw new Error(`${path} no longer looks like this PDF's sidecar, so it was left unchanged.`);
   } else if (existing) {
     throw new SidecarConflictError(path);
   } else {
-    await vault.create(path, generated);
+    await vault.create(path, finish(generated));
   }
+  if (record) saveQuoteRecord(path, record);
   return path;
 }

@@ -2,6 +2,14 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.2 — 2026-12-16
+
+- **Quotes property, as in ePub Reader.** Highlights saved with the selection toolbar's **Tag** button ("Highlight and add tags") are also listed in the note's `Quotes` property, one `"passage #quote #tags"` entry each, in the same format as ePub Reader.
+  - Entries you write there yourself stay where they are.
+  - A deleted highlight's entry is removed, and new entries go at the end.
+  - The rest of the note's properties are never changed.
+  - Highlights tagged later from their editor aren't added, the same as in ePub Reader.
+
 ## 1.1.1 — 2026-12-16
 
 - **Exports go into your own book note.** If you already have a note named like the PDF (`Dune.pdf` → `Dune.md`, in any folder), exporting now adds the annotations to that note instead of making a new `Dune.md` in the vault root, as ePub Reader does.

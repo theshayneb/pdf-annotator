@@ -13,6 +13,8 @@
 >
 > - **Your own book note.** If you already have a note named like the PDF (`Dune.pdf` → `Dune.md`, in any folder), exporting adds the annotations **to that note** instead of making a new one, as ePub Reader does. With the quotes callout, they go under the note's `> > > [!quotenew] Quotes & References` callout (added at the end of the note if it has none). Lines you wrote yourself in the callout stay where they are; only lines linking back into the PDF are rewritten. With headings by color, they go between `%% PDF Annotator highlights: start %%` and `%% PDF Annotator highlights: end … %%`, and only the lines between those two are rewritten. The note's properties and everything else in it are never changed. If several notes have the PDF's name, the one that links to the PDF (for example in an `Attachments` property) is used. Automatic updates then keep that note up to date.
 >
+> - **Quotes property.** As in ePub Reader, highlights you save with the selection toolbar's **Tag** button ("Highlight and add tags") are also listed in the note's `Quotes` property, one `"passage #quote #tags"` entry each. Entries you write there yourself are kept, entries for deleted highlights are removed, and new ones go at the end.
+>
 > Without a book note, the plugin's own sidecar looks like this:
 >
 >   ```markdown

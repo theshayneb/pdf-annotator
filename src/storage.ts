@@ -258,6 +258,7 @@ function normalizeAnnotation(value: unknown): PdfAnnotation | null {
     style,
     createdAt,
     updatedAt: finite(item.updatedAt, createdAt),
+    ...(item.listedInQuotes === true ? { listedInQuotes: true } : {}),
   };
 }
 

@@ -118,3 +118,23 @@ export function rememberFileHash(path: string, mtime: number, size: number, hash
     : cache;
   app.saveLocalStorage(HASH_CACHE_KEY, kept);
 }
+
+const QUOTES_KEY = "pdf-annotator:generated-quotes";
+
+/** What this device last wrote to `Quotes` in each note, by note path. Kept on the device, as ePub Reader does. */
+export function loadQuoteRecord(path: string): { generated: string[]; adopted: string[] } {
+  const all: unknown = app?.loadLocalStorage(QUOTES_KEY);
+  const record = all && typeof all === "object" ? (all as Record<string, unknown>)[path] as { generated?: unknown; adopted?: unknown } | undefined : undefined;
+  const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  return { generated: strings(record?.generated), adopted: strings(record?.adopted) };
+}
+
+export function saveQuoteRecord(path: string, record: { generated: string[]; adopted: string[] }): void {
+  if (!app) return;
+  const stored: unknown = app.loadLocalStorage(QUOTES_KEY);
+  const all = stored && typeof stored === "object" && !Array.isArray(stored) ? { ...stored as Record<string, unknown> } : {};
+  if (JSON.stringify(all[path] ?? null) === JSON.stringify(record.generated.length || record.adopted.length ? record : null)) return;
+  if (record.generated.length || record.adopted.length) all[path] = record;
+  else delete all[path];
+  app.saveLocalStorage(QUOTES_KEY, all);
+}

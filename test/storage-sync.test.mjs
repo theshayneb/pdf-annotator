@@ -116,6 +116,19 @@ describe("annotations shared by three devices", () => {
   });
 });
 
+describe("the Quotes flag", () => {
+  it("survives saving and loading, and stays off for ordinary highlights", async () => {
+    const vault = new MemoryVault();
+    const phone = repositoryOn(vault, device("phone001", false));
+    phone.queue({ op: "put", annotation: highlight("t", 100, { listedInQuotes: true }) });
+    phone.queue({ op: "put", annotation: highlight("u", 100) });
+    await phone.flushJournal();
+    const index = await repositoryOn(vault, device("desktop1", true)).load();
+    assert.equal(index.get("t").listedInQuotes, true);
+    assert.equal("listedInQuotes" in index.get("u"), false);
+  });
+});
+
 describe("opening a PDF", () => {
   it("writes nothing until there is something to save", async () => {
     const vault = new MemoryVault();

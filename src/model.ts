@@ -21,6 +21,8 @@ export interface PdfAnnotation {
   style: MarkStyle;
   createdAt: number;
   updatedAt: number;
+  /** Saved with the Tag button ("Highlight and add tags"): listed in the book note's `Quotes` property, as in ePub Reader. */
+  listedInQuotes?: boolean;
 }
 
 export type AnnotationMutation =
