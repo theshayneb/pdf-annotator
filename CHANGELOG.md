@@ -2,6 +2,13 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.3 — 2026-12-16
+
+- **Tag suggestions.** The tag box suggests tags from your vault (and this PDF's annotations) as you type. Pick one with the mouse or with the arrow keys and Enter, and it's filled in, with a comma ready for the next tag.
+  - Spaces, `_` and `-` match one another, so typing `friends fam` finds `friends_family`.
+  - Tags that start with what you typed come first, then the most used.
+  - Tags already in the box aren't suggested again.
+
 ## 1.1.2 — 2026-12-16
 
 - **Quotes property, as in ePub Reader.** Highlights saved with the selection toolbar's **Tag** button ("Highlight and add tags") are also listed in the note's `Quotes` property, one `"passage #quote #tags"` entry each, in the same format as ePub Reader.

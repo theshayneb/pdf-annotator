@@ -24,6 +24,7 @@ import { AnnotationBundleInfo, AnnotationRepository, areaImageName, DocumentBund
 import { compactText, locateQuote } from "./version-match";
 import { lookUpSelection, lookupSummary, lookupTag } from "./word-lookup";
 import { LookupPanel } from "./lookup-panel";
+import { TagSuggest } from "./tag-suggest";
 
 export const LUMEN_VIEW_TYPE = "lumen-pdf-mod-view";
 export type PdfTheme = "light" | "sepia" | "dark";
@@ -475,6 +476,8 @@ export class LumenPdfView extends FileView {
     this.registerDomEvent(doc, "pointerdown", event => {
       const target = event.target;
       if (!(target instanceof Node) || this.rootEl?.contains(target) || this.selectionPalette?.contains(target) || this.editor?.contains(target)) return;
+      // Picking a suggested tag must not close the editor it belongs to.
+      if ((target as Element).closest?.(".suggestion-container")) return;
       this.closeSelectionPalette();
       this.closeEditor();
     }, true);
@@ -3144,6 +3147,7 @@ export class LumenPdfView extends FileView {
     note.value = annotation.note;
     const tags = container.createEl("input", { cls: "lumod-tags-input", attr: { placeholder: "Tags, separated by commas", "aria-label": "Annotation tags" } });
     tags.value = annotation.tags.join(", ");
+    new TagSuggest(this.app, tags, () => this.index.all().flatMap(item => item.tags));
     // Save only the field being edited. The inspector and the floating editor
     // can both be open on one annotation; saving both fields from either would
     // overwrite the other editor's changes with stale values.
