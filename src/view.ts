@@ -15,7 +15,7 @@ import {
   ResolvedOutlineEntry,
   resolvePdfOutline,
 } from "./outline";
-import { existingSidecarPath, SidecarConflictError, SidecarLookup, sidecarLayout, sidecarLookupFor, writeSidecar } from "./annotation-export";
+import { existingSidecarPath, noteLayoutOf, ownSidecarPath, SidecarConflictError, SidecarLookup, sidecarLookupFor, writeSidecar } from "./annotation-export";
 import { runsBackgroundTasks, syncSettled } from "./device";
 import { chooseColorOrder, chooseNoteLayout, NoteLayout } from "./note-layout";
 import { HighlightColorsModal } from "./highlight-colors";
@@ -719,12 +719,12 @@ export class LumenPdfView extends FileView {
     if (this.bundle) await this.bundle.repository.flushJournal();
   }
 
-  /** Write `<pdf name>.md` in the vault root. */
-  async exportSidecar(): Promise<string | null> {
+  /** Writes the annotations to the PDF's note: your book note named like it, or the plugin's own `<pdf name>.md`. */
+  async exportSidecar(byHand = false): Promise<string | null> {
     window.clearTimeout(this.sidecarTimer);
     this.sidecarTimer = 0;
     if (!this.bundle || !this.bundleFile) return null;
-    const path = await writeSidecar(this.app.vault, this.bundleFile, this.index, await this.currentNoteLayout(), this.colorNames, this.colorOrder, this.sidecarLookup());
+    const path = await writeSidecar(this.app.vault, this.bundleFile, this.index, await this.currentNoteLayout(), this.colorNames, this.colorOrder, this.sidecarLookup(), byHand);
     this.refreshSidecarButton();
     return path;
   }
@@ -833,7 +833,7 @@ export class LumenPdfView extends FileView {
     const path = file ? await existingSidecarPath(this.app.vault, file, this.sidecarLookup()) : null;
     const note = path ? this.app.vault.getAbstractFileByPath(path) : null;
     if (!(note instanceof TFile)) return "by-color";
-    const layout = sidecarLayout(await this.app.vault.cachedRead(note));
+    const layout = noteLayoutOf(await this.app.vault.cachedRead(note));
     await this.rememberNoteLayout(layout);
     return layout;
   }
@@ -883,9 +883,15 @@ export class LumenPdfView extends FileView {
       await this.rememberNoteLayout(layout);
     }
     if (await this.currentNoteLayout() === "by-color" && !(await this.chooseHeadingOrder("Export"))) return;
-    const path = await this.exportSidecar();
+    const ownNote = await ownSidecarPath(this.app.vault, file, this.sidecarLookup());
+    const path = await this.exportSidecar(true);
     if (!path) return;
-    new Notice(`Annotations exported to ${path}`);
+    if (ownNote && ownNote !== path) {
+      // Annotations now go into your book note; the separate note made before is left alone.
+      new Notice(`Annotations added to ${path}. The separate note ${ownNote} made earlier is no longer updated; you can delete it.`, 12000);
+    } else {
+      new Notice(`Annotations exported to ${path}`);
+    }
     await this.openSidecar(path);
   }
 

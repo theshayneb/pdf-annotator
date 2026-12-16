@@ -5,7 +5,7 @@ import { colorName, hasCustomColorName, orderColors } from "./model";
 import type { ColorNames } from "./model";
 import type { AnnotationIndex, PdfAnnotation } from "./model";
 import { areaImageName } from "./storage";
-import { byColorLines, calloutLines, CALLOUT_HEADER, LayoutEntry, NoteLayout } from "./note-layout";
+import { byColorLines, calloutLine, calloutLines, CALLOUT_HEADER, CALLOUT_ITEM_PREFIX, LayoutEntry, NoteLayout } from "./note-layout";
 
 /** An embed of an area annotation's saved picture. */
 function areaEmbed(annotation: PdfAnnotation): string {
@@ -167,28 +167,197 @@ function layoutEntry(entry: ExportEntry, vaultName: string, pdfPath: string): La
   };
 }
 
+/**
+ * The PDF's annotations in a layout: for the quotes callout, one item line
+ * each in reading order (without the callout's header); for headings by
+ * color, the headings and their items.
+ */
+async function layoutBody(index: AnnotationIndex, pdf: TFile, vaultName: string, layout: NoteLayout, names: ColorNames, order: string[]): Promise<string[]> {
+  const entries = await exportEntries(index);
+  if (layout === "callout") {
+    // Reading order: by page, then down the page.
+    const ordered = entries.slice().sort((a, b) => a.pages[0] - b.pages[0]
+      || (a.members[0]?.rects[0]?.y ?? 0) - (b.members[0]?.rects[0]?.y ?? 0)
+      || a.anchor.createdAt - b.anchor.createdAt);
+    return ordered.map(entry => calloutLine(layoutEntry(entry, vaultName, pdf.path)));
+  }
+  const colors = orderColors(Array.from(new Set(entries.filter(entry => entry.anchor.kind !== "page-note").map(entry => entry.anchor.color))), names, order);
+  return byColorLines(entries.map(entry => layoutEntry(entry, vaultName, pdf.path)), colors, color => markdownColorName(color, names));
+}
+
 /** Markdown for a sidecar note in the PDF's layout: headings by color, or the quotes callout. */
 export async function renderSidecarMarkdown(index: AnnotationIndex, pdf: TFile, vaultName: string, layout: NoteLayout, names: ColorNames = {}, order: string[] = []): Promise<string> {
-  const entries = await exportEntries(index);
+  const body = await layoutBody(index, pdf, vaultName, layout, names, order);
   const lines = [
     "---",
     `${SIDECAR_PDF_KEY}: ${yamlString(`[[${pdf.path}|${pdf.name}]]`)}`,
     "---",
     "",
   ];
-  if (!entries.length) lines.push("*No annotations yet.*", "");
+  if (!body.length) lines.push("*No annotations yet.*", "");
   if (layout === "callout") {
-    // Reading order: by page, then down the page.
-    const ordered = entries.slice().sort((a, b) => a.pages[0] - b.pages[0]
-      || (a.members[0]?.rects[0]?.y ?? 0) - (b.members[0]?.rects[0]?.y ?? 0)
-      || a.anchor.createdAt - b.anchor.createdAt);
-    if (ordered.length) lines.push(...calloutLines(ordered.map(entry => layoutEntry(entry, vaultName, pdf.path))), "");
+    if (body.length) lines.push(...calloutLines([]), ...body, "");
   } else {
-    const colors = orderColors(Array.from(new Set(entries.filter(entry => entry.anchor.kind !== "page-note").map(entry => entry.anchor.color))), names, order);
-    lines.push(...byColorLines(entries.map(entry => layoutEntry(entry, vaultName, pdf.path)), colors, color => markdownColorName(color, names)));
+    lines.push(...body);
   }
   lines.push(SIDECAR_END, "");
   return lines.join("\n");
+}
+
+/*
+ * A book note: your own note named like the PDF (`Dune.pdf` → `Dune.md`, in
+ * any folder), which the annotations are added to, as in ePub Reader. Only
+ * the plugin's part of it is ever changed: in the quotes callout layout, the
+ * lines under the "Quotes & References" callout that link back into the PDF;
+ * in the headings by color layout, the lines between two marker comments.
+ * Everything else in the note, its properties included, is left as it is.
+ */
+
+/** A link back into a PDF, as written by this plugin (or the original Lumen plugin). */
+const PDF_LINK = /\]\(obsidian:\/\/lumen-pdf(?:-mod)?\?[^)\s]*\)/;
+/** In the by-color layout, a book note's annotations sit between these lines; the lines between them are rewritten. */
+export const BY_COLOR_START = "%% PDF Annotator highlights: start %%";
+export const BY_COLOR_END = "%% PDF Annotator highlights: end (the lines between these two are rewritten) %%";
+const BY_COLOR_START_PREFIX = "%% PDF Annotator highlights: start";
+const BY_COLOR_END_PREFIX = "%% PDF Annotator highlights: end";
+
+function isPdfLine(line: string): boolean {
+  return line.startsWith(CALLOUT_ITEM_PREFIX) && PDF_LINK.test(line);
+}
+
+/** A line that continues the callout's list: another `> > -` item or an indented continuation of one. */
+function isCalloutListLine(line: string): boolean {
+  return /^> > (?:-|\s{2,}\S)/.test(line);
+}
+
+function calloutHeaderIndex(lines: string[]): number {
+  return lines.findIndex(line => line.trim() === CALLOUT_HEADER.trim());
+}
+
+function lineStartingWith(lines: string[], prefix: string, from = 0): number {
+  for (let index = from; index < lines.length; index++) if ((lines[index] ?? "").trim().startsWith(prefix)) return index;
+  return -1;
+}
+
+/** The by-color section's first and last line, or null when the note has none. */
+function byColorSection(lines: string[]): { start: number; end: number } | null {
+  const start = lineStartingWith(lines, BY_COLOR_START_PREFIX);
+  if (start < 0) return null;
+  const end = lineStartingWith(lines, BY_COLOR_END_PREFIX, start + 1);
+  return { start, end: end < 0 ? start : end };
+}
+
+/** The layout of the PDF's annotations in a book note, or null when it holds none yet. */
+export function bookNoteLayout(content: string): NoteLayout | null {
+  const lines = content.replace(/\r\n?/g, "\n").split("\n");
+  if (byColorSection(lines)) return "by-color";
+  const header = calloutHeaderIndex(lines);
+  if (header < 0) return null;
+  for (let index = header + 1; index < lines.length && isCalloutListLine(lines[index] ?? ""); index++) {
+    if (isPdfLine(lines[index] ?? "")) return "callout";
+  }
+  return null;
+}
+
+/**
+ * Puts the PDF's lines under the note's "Quotes & References" callout. Lines
+ * already there that link into the PDF are replaced in place, in reading
+ * order; extra ones go after the last of them, or at the end of the callout's
+ * list. Lines you wrote yourself stay where they are. A note without the
+ * callout gets it at the end.
+ */
+export function updateQuotesCallout(content: string, lines: string[]): string {
+  const original = content.replace(/\r\n?/g, "\n");
+  const all = original.split("\n");
+  const header = calloutHeaderIndex(all);
+  if (header < 0) {
+    if (!lines.length) return content;
+    const body = original.replace(/\s+$/, "");
+    return `${body}${body ? "\n\n" : ""}${[CALLOUT_HEADER, ...lines].join("\n")}\n`;
+  }
+  let end = header + 1;
+  while (end < all.length && isCalloutListLine(all[end] ?? "")) end++;
+  const region = all.slice(header + 1, end);
+  const slots = region.flatMap((line, index) => isPdfLine(line) ? [index] : []);
+  const lastSlot = slots[slots.length - 1];
+  const next: string[] = [];
+  let used = 0;
+  region.forEach((line, index) => {
+    if (!isPdfLine(line)) {
+      next.push(line);
+      return;
+    }
+    if (used < lines.length) next.push(lines[used] ?? "");
+    used++;
+    if (index === lastSlot) next.push(...lines.slice(used));
+  });
+  if (lastSlot === undefined) next.push(...lines);
+  const updated = [...all.slice(0, header + 1), ...next, ...all.slice(end)].join("\n");
+  return updated === original ? content : updated;
+}
+
+/**
+ * Writes the by-color section with `lines`. The PDF's lines under the quotes
+ * callout are removed (and the callout too, when nothing else is in it), so
+ * the note never lists them twice. A new section goes where the callout was,
+ * or at the end of the note.
+ */
+export function updateByColorSection(content: string, lines: string[]): string {
+  const original = content.replace(/\r\n?/g, "\n");
+  const all = original.split("\n");
+  const block = [BY_COLOR_START, "", ...lines, BY_COLOR_END];
+  while (block.length > 2 && block[block.length - 2] === "") block.splice(block.length - 2, 1);
+  let insertAt = -1;
+  const header = calloutHeaderIndex(all);
+  if (header >= 0) {
+    let end = header + 1;
+    while (end < all.length && isCalloutListLine(all[end] ?? "")) end++;
+    const region = all.slice(header + 1, end);
+    if (region.some(isPdfLine)) {
+      const kept = region.filter(line => !isPdfLine(line));
+      if (kept.length) {
+        all.splice(header + 1, end - header - 1, ...kept);
+        insertAt = header + 1 + kept.length;
+      } else {
+        all.splice(header, end - header);
+        insertAt = header;
+      }
+    }
+  }
+  const section = byColorSection(all);
+  if (section) {
+    all.splice(section.start, section.end - section.start + 1, ...block);
+  } else if (insertAt >= 0) {
+    const before = insertAt > 0 && (all[insertAt - 1] ?? "").trim() ? [""] : [];
+    const after = insertAt < all.length && (all[insertAt] ?? "").trim() ? [""] : [];
+    all.splice(insertAt, 0, ...before, ...block, ...after);
+  } else {
+    while (all.length && !(all[all.length - 1] ?? "").trim()) all.pop();
+    if (all.length) all.push("");
+    all.push(...block, "");
+  }
+  const updated = all.join("\n");
+  return updated === original ? content : updated;
+}
+
+/** Turns the by-color section back into the quotes callout's header, so the callout takes its place. */
+export function byColorSectionToCallout(content: string): string {
+  const all = content.replace(/\r\n?/g, "\n").split("\n");
+  const section = byColorSection(all);
+  if (!section) return content;
+  const hasCallout = all.some((line, index) => (index < section.start || index > section.end) && line.trim() === CALLOUT_HEADER.trim());
+  all.splice(section.start, section.end - section.start + 1, ...(hasCallout ? [] : [CALLOUT_HEADER]));
+  return all.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+/** A book note with the PDF's annotations put in, in `layout`. */
+export function bookNoteWith(content: string, layout: NoteLayout, lines: string[]): string {
+  return layout === "callout" ? updateQuotesCallout(byColorSectionToCallout(content), lines) : updateByColorSection(content, lines);
+}
+
+/** The layout a PDF's note (book note or sidecar) is in, judged from its text. */
+export function noteLayoutOf(content: string): NoteLayout {
+  return bookNoteLayout(content) ?? sidecarLayout(content);
 }
 
 /** The layout an existing sidecar was written in, judged from its text. */
@@ -278,7 +447,7 @@ function ownsPdf(content: string, path: string, pdf: TFile, lookup: SidecarLooku
   return lookup?.resolve(owner, path)?.path === pdf.path;
 }
 
-/** This PDF's sidecar wherever it is: first notes linking to the PDF (it may have been moved), then the vault root names. */
+/** The note the plugin wrote for this PDF wherever it is: first notes linking to the PDF (it may have been moved), then the vault root names. */
 async function findSidecar(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<{ path: string | null; free: string | null }> {
   for (const path of lookup?.linkedFrom(pdf) ?? []) {
     const file = vault.getAbstractFileByPath(path);
@@ -296,19 +465,67 @@ async function findSidecar(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Pr
 }
 
 /**
- * This PDF's sidecar: the note already written for it (even if moved), else
- * the first of `<pdf name>.md`, `<pdf name> 2.md`, … in the vault root that is
- * free. Notes the user wrote and other PDFs' sidecars are never overwritten.
+ * Your note for this PDF: a note named like it (`Dune.pdf` → `Dune.md`) in
+ * any folder, other than a note this plugin wrote. With several, the one that
+ * links to the PDF (in a property such as Attachments, or in its text) wins,
+ * then the one in the PDF's folder; otherwise none is guessed.
  */
-export async function sidecarPath(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<string> {
+async function findBookNote(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<{ file: TFile; content: string } | null> {
+  const candidates: Array<{ file: TFile; content: string }> = [];
+  for (const file of vault.getMarkdownFiles()) {
+    if (file.basename !== pdf.basename) continue;
+    const content = await vault.cachedRead(file);
+    if (content.includes(SIDECAR_END_PREFIX) || sidecarOwner(content) !== null) continue;
+    candidates.push({ file, content });
+  }
+  if (candidates.length <= 1) return candidates[0] ?? null;
+  const linked = new Set(lookup?.linkedFrom(pdf) ?? []);
+  return candidates.find(candidate => linked.has(candidate.file.path))
+    ?? candidates.find(candidate => candidate.file.parent?.path === pdf.parent?.path)
+    ?? null;
+}
+
+/** Where the PDF's annotations go, and whether that note is your book note or a note the plugin writes whole. */
+export interface NoteTarget {
+  path: string;
+  kind: "book" | "sidecar";
+}
+
+/** The note the PDF's annotations were already exported to, if any: your book note once it holds them, else the plugin's own note. */
+async function existingTarget(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<NoteTarget | null> {
+  const book = await findBookNote(vault, pdf, lookup);
+  if (book && bookNoteLayout(book.content)) return { path: book.file.path, kind: "book" };
+  const sidecar = (await findSidecar(vault, pdf, lookup)).path;
+  return sidecar ? { path: sidecar, kind: "sidecar" } : null;
+}
+
+/**
+ * Where exporting by hand puts the annotations: your book note when there is
+ * one (as ePub Reader does), else the plugin's own note, made in the vault
+ * root as `<pdf name>.md` (or `<pdf name> 2.md`, … on a name clash). Notes
+ * you wrote that aren't named like the PDF, and other PDFs' notes, are never changed.
+ */
+async function exportTarget(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<NoteTarget> {
+  const book = await findBookNote(vault, pdf, lookup);
+  if (book) return { path: book.file.path, kind: "book" };
   const found = await findSidecar(vault, pdf, lookup);
   const path = found.path ?? found.free;
   if (!path) throw new SidecarConflictError(sidecarCandidate(pdf, 1));
-  return path;
+  return { path, kind: "sidecar" };
 }
 
-/** This PDF's sidecar if one has been exported (and not deleted), else null. */
+/** Where the next export goes (see exportTarget). */
+export async function sidecarPath(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<string> {
+  return (await exportTarget(vault, pdf, lookup)).path;
+}
+
+/** The note holding this PDF's exported annotations (your book note or the plugin's own note), else null. */
 export async function existingSidecarPath(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<string | null> {
+  return (await existingTarget(vault, pdf, lookup))?.path ?? null;
+}
+
+/** The note the plugin wrote whole for this PDF, if there is one (whether or not it is still the one updated). */
+export async function ownSidecarPath(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<string | null> {
   return (await findSidecar(vault, pdf, lookup)).path;
 }
 
@@ -335,14 +552,26 @@ function keptText(content: string): string {
 }
 
 /**
- * Write the sidecar (`<pdf name>.md` in the vault root, or wherever it was
- * moved). Existing notes are overwritten only when they are this PDF's
- * sidecar, and text the user added below the end marker is carried over.
+ * Writes the PDF's annotations. `byHand` (an export you asked for) uses your
+ * book note when there is one; automatic updates go to wherever the
+ * annotations were exported before. In a book note only the plugin's part is
+ * changed. The plugin's own note is rewritten whole, keeping your properties
+ * and anything below its end marker. Nothing is written when the note
+ * already says this. Returns the note's path.
  */
-export async function writeSidecar(vault: Vault, pdf: TFile, index: AnnotationIndex, layout: NoteLayout, names: ColorNames = {}, order: string[] = [], lookup?: SidecarLookup): Promise<string> {
-  const path = await sidecarPath(vault, pdf, lookup);
-  const generated = await renderSidecarMarkdown(index, pdf, vault.getName(), layout, names, order);
+export async function writeSidecar(vault: Vault, pdf: TFile, index: AnnotationIndex, layout: NoteLayout, names: ColorNames = {}, order: string[] = [], lookup?: SidecarLookup, byHand = false): Promise<string> {
+  const target = byHand ? await exportTarget(vault, pdf, lookup) : await existingTarget(vault, pdf, lookup) ?? await exportTarget(vault, pdf, lookup);
+  const { path } = target;
   const existing = vault.getAbstractFileByPath(path);
+  if (target.kind === "book") {
+    if (!(existing instanceof TFile)) throw new Error(`${path} could not be found.`);
+    const body = await layoutBody(index, pdf, vault.getName(), layout, names, order);
+    const current = await vault.read(existing);
+    if (bookNoteWith(current, layout, body) === current) return path;
+    await vault.process(existing, content => bookNoteWith(content, layout, body));
+    return path;
+  }
+  const generated = await renderSidecarMarkdown(index, pdf, vault.getName(), layout, names, order);
   if (existing instanceof TFile) {
     // Nothing is written when the note already says this (no needless Sync traffic or merges).
     const current = await vault.read(existing);

@@ -1,5 +1,5 @@
 import { App, Plugin, TAbstractFile, TFile, TFolder } from "obsidian";
-import { existingSidecarPath, SidecarConflictError, sidecarLayout, sidecarLookupFor, writeSidecar } from "./annotation-export";
+import { existingSidecarPath, noteLayoutOf, SidecarConflictError, sidecarLookupFor, writeSidecar } from "./annotation-export";
 import { noteVaultChange, runsBackgroundTasks, syncSettled } from "./device";
 import { AnnotationRepository, BUNDLE_ROOT, FILE_INDEX_ROOT, isAnnotationDataFile, migrateAreaImages, migrateStorageFolder, readBundleManifest } from "./storage";
 
@@ -163,7 +163,7 @@ export class BackgroundTasks {
       if (note instanceof TFile) {
         const index = await repository.load();
         const palette = await repository.loadPalette();
-        const layout = palette.layout ?? sidecarLayout(await this.app.vault.cachedRead(note));
+        const layout = palette.layout ?? noteLayoutOf(await this.app.vault.cachedRead(note));
         try {
           await writeSidecar(this.app.vault, pdf, index, layout, palette.names, palette.order, lookup);
         } catch (error) {

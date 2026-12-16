@@ -2,6 +2,16 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.1 — 2026-12-16
+
+- **Exports go into your own book note.** If you already have a note named like the PDF (`Dune.pdf` → `Dune.md`, in any folder), exporting now adds the annotations to that note instead of making a new `Dune.md` in the vault root, as ePub Reader does.
+  - **Quotes callout:** they go under the note's "Quotes & References" callout. Lines you wrote there yourself stay.
+  - **Headings by color:** they go between two marker lines.
+  - The note's properties and the rest of it are never changed.
+  - If several notes share the PDF's name, the one linking to the PDF (for example in its Attachments property) is used.
+  - Automatic updates then keep that note up to date.
+- If an earlier export already made a separate note for the PDF, the next export switches to your book note. A message names the old note so you can delete it; it is no longer updated.
+
 ## 1.1.0 — 2026-11-18
 
 **Safe with Obsidian Sync across several devices.** Update every device: see the end of this entry.
