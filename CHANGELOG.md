@@ -2,6 +2,10 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.4 — 2026-12-16
+
+- **Fixed:** the annotation editor covered the tag suggestions, most visibly on phones, so the top suggestions couldn't be tapped. The suggestions now appear above the editor.
+
 ## 1.1.3 — 2026-12-16
 
 - **Tag suggestions.** The tag box suggests tags from your vault (and this PDF's annotations) as you type. Pick one with the mouse or with the arrow keys and Enter, and it's filled in, with a comma ready for the next tag.

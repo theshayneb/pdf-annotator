@@ -17,6 +17,8 @@ export function vaultTagCounts(app: App, extra: Iterable<string> = []): Map<stri
   return counts;
 }
 
+const TAG_SUGGEST_OPEN = "lumod-tag-suggest-open";
+
 /** Suggests vault tags while typing in a comma-separated tag box. */
 export class TagSuggest extends AbstractInputSuggest<string> {
   private counts: Map<string, number> | null = null;
@@ -31,6 +33,19 @@ export class TagSuggest extends AbstractInputSuggest<string> {
     this.counts ??= vaultTagCounts(this.app, this.extraTags());
     const value = this.input.value;
     return rankTags(currentTagQuery(value), this.counts, finishedTags(value), this.limit);
+  }
+
+  // Obsidian draws suggestions in a popover below the annotation editor's
+  // layer, so the editor would cover them. While the list is open, a class on
+  // the page lifts it above the editor (see styles.css).
+  open(): void {
+    super.open();
+    this.input.ownerDocument.body.classList.add(TAG_SUGGEST_OPEN);
+  }
+
+  close(): void {
+    this.input.ownerDocument.body.classList.remove(TAG_SUGGEST_OPEN);
+    super.close();
   }
 
   renderSuggestion(tag: string, el: HTMLElement): void {

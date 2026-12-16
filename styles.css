@@ -2410,3 +2410,10 @@
   grid-area: close;
   align-self: center;
 }
+
+/* Tag suggestions: above the annotation editor (z-index 1000), so the
+   editor doesn't cover them; below the lookup panel. */
+body.lumod-tag-suggest-open .suggestion-container,
+body:has(.lumod-mark-editor) .suggestion-container {
+  z-index: 1100;
+}

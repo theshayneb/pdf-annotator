@@ -1,7 +1,7 @@
 {
   "id": "lumen-pdf-annotator-mod",
   "name": "PDF Annotator",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "minAppVersion": "1.13.7",
   "description": "Read, search, highlight, and annotate PDFs, with per-PDF color names and sidecar Markdown notes. A fork of Lumen PDF Annotator.",
   "author": "theshayneb (fork of Lumen by Ben Gutteridge)",
