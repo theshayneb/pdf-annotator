@@ -69,9 +69,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if gh release view "${VERSION}" >/dev/null 2>&1; then
-            gh release upload "${VERSION}" dist/main.js dist/manifest.json dist/styles.css --clobber
-          else
-            gh release create "${VERSION}" dist/main.js dist/manifest.json dist/styles.css \
-              --target "${GITHUB_SHA}" --title "PDF Annotator ${VERSION}" --generate-notes
-          fi
+          # GitHub's API sometimes answers 500, notably when generating release
+          # notes. Retry, and after the second failure use this version's
+          # CHANGELOG entry as the notes instead.
+          awk -v v="${VERSION}" '$0 ~ "^## "v" " {on=1; next} /^## / {if (on) exit} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+          for attempt in 1 2 3 4; do
+            if gh release view "${VERSION}" >/dev/null 2>&1; then
+              gh release upload "${VERSION}" dist/main.js dist/manifest.json dist/styles.css --clobber && exit 0
+            elif [ "${attempt}" -le 1 ]; then
+              gh release create "${VERSION}" dist/main.js dist/manifest.json dist/styles.css \
+                --target "${GITHUB_SHA}" --title "PDF Annotator ${VERSION}" --generate-notes && exit 0
+            else
+              gh release create "${VERSION}" dist/main.js dist/manifest.json dist/styles.css \
+                --target "${GITHUB_SHA}" --title "PDF Annotator ${VERSION}" --notes-file notes.md && exit 0
+            fi
+            sleep $((attempt * 15))
+          done
+          exit 1
