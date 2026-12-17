@@ -2,6 +2,12 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.5 — 2026-12-17
+
+- **Your book note is found by its `Attachments` property.** A note that links the PDF in `Attachments` is the PDF's note, even when its name differs from the PDF's. Without one, a note named like the PDF is used, as before.
+- **Automatic updates go to your book note too.** Before, they kept updating a separate note made by an earlier export until you exported by hand. That separate note is now left alone; you can delete it.
+- An automatic update never adds an empty section to a book note.
+
 ## 1.1.4 — 2026-12-16
 
 - **Fixed:** the annotation editor covered the tag suggestions, most visibly on phones, so the top suggestions couldn't be tapped. The suggestions now appear above the editor.

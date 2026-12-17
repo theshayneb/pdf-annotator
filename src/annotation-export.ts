@@ -441,13 +441,48 @@ export function sidecarLookupFor(app: App): SidecarLookup {
       }
       return Array.from(sources);
     },
+    attachedFrom: pdf => app.vault.getMarkdownFiles().filter(note => {
+      const meta = cache.getFileCache(note);
+      if (!meta?.frontmatter) return false;
+      const links = [
+        ...(meta.frontmatterLinks ?? []).filter(link => isAttachmentsKey(link.key)).map(link => link.link),
+        // Also the property's text, in case a value isn't indexed as a link.
+        ...Object.entries(meta.frontmatter).filter(([key]) => isAttachmentsKey(key)).flatMap(([, value]) => attachmentTargets(value)),
+      ];
+      return links.some(link => cache.getFirstLinkpathDest(link, note.path)?.path === pdf.path);
+    }).map(note => note.path),
     resolve: (link, sourcePath) => cache.getFirstLinkpathDest(link, sourcePath),
   };
 }
 
+/** Whether a property link's key ("Attachments", "Attachments.0", …) is the Attachments property. */
+export function isAttachmentsKey(key: string): boolean {
+  return key.split(".")[0]?.trim().toLowerCase() === ATTACHMENTS_PROPERTY.toLowerCase();
+}
+
+/** The link targets in an Attachments value: `[[Dune.pdf|…]]`, `[Dune](Dune.pdf)` or a plain path, one or a list. */
+export function attachmentTargets(value: unknown): string[] {
+  const values: unknown[] = Array.isArray(value) ? value : [value];
+  return values.filter((item): item is string => typeof item === "string").map(item => {
+    const text = item.trim();
+    const wiki = /^!?\[\[([^|\]#]+)/.exec(text)?.[1];
+    if (wiki) return wiki.trim();
+    const markdown = /^!?\[[^\]]*\]\(<?([^)>]+?)>?\)$/.exec(text)?.[1];
+    if (markdown) {
+      try { return decodeURI(markdown.trim()); } catch { return markdown.trim(); }
+    }
+    return text;
+  }).filter(Boolean);
+}
+
+/** The property a book note links its PDF in, as in ePub Reader. */
+export const ATTACHMENTS_PROPERTY = "Attachments";
+
 export interface SidecarLookup {
   /** Markdown notes that link to the PDF (frontmatter links included). */
   linkedFrom(pdf: TFile): string[];
+  /** Markdown notes that link to the PDF in their Attachments property. */
+  attachedFrom?(pdf: TFile): string[];
   /** The file a link in `sourcePath` points to, if any. */
   resolve(link: string, sourcePath: string): TFile | null;
 }
@@ -497,23 +532,42 @@ async function findSidecar(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Pr
 }
 
 /**
- * Your note for this PDF: a note named like it (`Dune.pdf` → `Dune.md`) in
- * any folder, other than a note this plugin wrote. With several, the one that
- * links to the PDF (in a property such as Attachments, or in its text) wins,
- * then the one in the PDF's folder; otherwise none is guessed.
+ * Your note for this PDF, other than a note this plugin wrote:
+ * 1. a note linking the PDF in its Attachments property, whatever its name;
+ * 2. else a note named like the PDF (`Dune.pdf` → `Dune.md`), in any folder.
+ * With several, the one named like the PDF wins, then the one linking it,
+ * then the one in the PDF's folder. Several Attachments notes that none of
+ * these sets apart: the first by path, so the choice is stable. Several
+ * same-named notes with nothing to choose between them: none is guessed.
  */
 async function findBookNote(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<{ file: TFile; content: string } | null> {
+  const usable = async (file: TFile): Promise<{ file: TFile; content: string } | null> => {
+    const content = await vault.cachedRead(file);
+    return content.includes(SIDECAR_END_PREFIX) || sidecarOwner(content) !== null ? null : { file, content };
+  };
+  const inFolder = (file: TFile) => file.parent?.path === pdf.parent?.path;
+  const attached: Array<{ file: TFile; content: string }> = [];
+  for (const path of Array.from(new Set(lookup?.attachedFrom?.(pdf) ?? [])).sort()) {
+    const file = vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile) || file.extension !== "md") continue;
+    const note = await usable(file);
+    if (note) attached.push(note);
+  }
+  if (attached.length) {
+    return attached.find(note => note.file.basename === pdf.basename)
+      ?? attached.find(note => inFolder(note.file))
+      ?? attached[0] ?? null;
+  }
   const candidates: Array<{ file: TFile; content: string }> = [];
   for (const file of vault.getMarkdownFiles()) {
     if (file.basename !== pdf.basename) continue;
-    const content = await vault.cachedRead(file);
-    if (content.includes(SIDECAR_END_PREFIX) || sidecarOwner(content) !== null) continue;
-    candidates.push({ file, content });
+    const note = await usable(file);
+    if (note) candidates.push(note);
   }
   if (candidates.length <= 1) return candidates[0] ?? null;
   const linked = new Set(lookup?.linkedFrom(pdf) ?? []);
   return candidates.find(candidate => linked.has(candidate.file.path))
-    ?? candidates.find(candidate => candidate.file.parent?.path === pdf.parent?.path)
+    ?? candidates.find(candidate => inFolder(candidate.file))
     ?? null;
 }
 
@@ -523,19 +577,21 @@ export interface NoteTarget {
   kind: "book" | "sidecar";
 }
 
-/** The note the PDF's annotations were already exported to, if any: your book note once it holds them, else the plugin's own note. */
+/** The note the PDF's annotations go to, if there is one already: your book note, else the plugin's own note. */
 async function existingTarget(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<NoteTarget | null> {
+  // Your book note always wins, so a note the plugin made earlier is never
+  // updated (or recreated) once the book note is there.
   const book = await findBookNote(vault, pdf, lookup);
-  if (book && bookNoteLayout(book.content)) return { path: book.file.path, kind: "book" };
+  if (book) return { path: book.file.path, kind: "book" };
   const sidecar = (await findSidecar(vault, pdf, lookup)).path;
   return sidecar ? { path: sidecar, kind: "sidecar" } : null;
 }
 
 /**
- * Where exporting by hand puts the annotations: your book note when there is
- * one (as ePub Reader does), else the plugin's own note, made in the vault
- * root as `<pdf name>.md` (or `<pdf name> 2.md`, … on a name clash). Notes
- * you wrote that aren't named like the PDF, and other PDFs' notes, are never changed.
+ * Where exporting puts the annotations: your book note when there is one (see
+ * findBookNote; as ePub Reader does), else the plugin's own note, made in the
+ * vault root as `<pdf name>.md` (or `<pdf name> 2.md`, … on a name clash).
+ * Your other notes, and other PDFs' notes, are never changed.
  */
 async function exportTarget(vault: Vault, pdf: TFile, lookup?: SidecarLookup): Promise<NoteTarget> {
   const book = await findBookNote(vault, pdf, lookup);
@@ -584,9 +640,9 @@ function keptText(content: string): string {
 }
 
 /**
- * Writes the PDF's annotations. `byHand` (an export you asked for) uses your
- * book note when there is one; automatic updates go to wherever the
- * annotations were exported before. In a book note only the plugin's part is
+ * Writes the PDF's annotations, into your book note when there is one, else
+ * into the plugin's own note. An automatic update (`byHand` false) doesn't
+ * add an empty section to a book note. In a book note only the plugin's part is
  * changed. The plugin's own note is rewritten whole, keeping your properties
  * and anything below its end marker. Nothing is written when the note
  * already says this. Returns the note's path.
@@ -606,6 +662,8 @@ export async function writeSidecar(vault: Vault, pdf: TFile, index: AnnotationIn
     if (!(existing instanceof TFile)) throw new Error(`${path} could not be found.`);
     const body = await layoutBody(index, pdf, vault.getName(), layout, names, order);
     const current = await vault.read(existing);
+    // An automatic update doesn't add an empty section to a note that has none.
+    if (!byHand && !bookNoteLayout(current) && index.all().length === 0) return path;
     if (finish(bookNoteWith(current, layout, body)) !== current) await vault.process(existing, content => finish(bookNoteWith(content, layout, body)));
     if (record) saveQuoteRecord(path, record);
     return path;

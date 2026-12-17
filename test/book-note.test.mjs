@@ -43,8 +43,8 @@ function makeVault(files) {
   return vault;
 }
 
-function lookupFor(links) {
-  return { linkedFrom: pdf => links[pdf.path] ?? [], resolve: () => null };
+function lookupFor(links, attached = {}) {
+  return { linkedFrom: pdf => links[pdf.path] ?? [], attachedFrom: pdf => attached[pdf.path] ?? [], resolve: () => null };
 }
 
 function index(...quotes) {
@@ -125,9 +125,9 @@ describe("exporting into your book note", () => {
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK, "Dune.md": stray });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
     const lookup = lookupFor({ "Library/Dune.pdf": ["Books/Dune.md", "Dune.md"] });
-    // Before exporting into the book note, automatic updates still go to the earlier note.
-    assert.equal(await exporter.existingSidecarPath(vault, pdf, lookup), "Dune.md");
-    assert.equal(await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], lookup, true), "Books/Dune.md");
+    // Automatic updates go to the book note too, not to the earlier note.
+    assert.equal(await exporter.existingSidecarPath(vault, pdf, lookup), "Books/Dune.md");
+    assert.equal(await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], lookup, false), "Books/Dune.md");
     assert.equal(vault.text.get("Dune.md"), stray, "the earlier note is left alone");
     assert.equal(await exporter.existingSidecarPath(vault, pdf, lookup), "Books/Dune.md");
     assert.equal(await exporter.ownSidecarPath(vault, pdf, lookup), "Dune.md");
@@ -155,6 +155,43 @@ describe("exporting into your book note", () => {
     const note = vault.text.get("Books/Dune.md");
     assert.ok(note.startsWith('---\nAttachments:\n  - "[[Library/Dune.pdf]]"\nQuotes:\n  - "Fear is the mind-killer #quote #dune"\n---\n'));
     assert.equal(note.includes("Not tagged #quote\""), false);
+  });
+
+  it("uses the note whose Attachments property links the PDF, even when its name differs", async () => {
+    const stray = "---\nRelated: \"[[Library/dune-herbert-1965.pdf|dune-herbert-1965.pdf]]\"\n---\n\n*No annotations yet.*\n\n%% lumen-sidecar-end: anything you write below this line is kept when the sidecar is re-exported %%\n";
+    const vault = makeVault({ "Library/dune-herbert-1965.pdf": "", "Books/Dune (Herbert).md": BOOK, "dune-herbert-1965.md": stray, "Reading list.md": "- [[dune-herbert-1965.pdf]]\n" });
+    const pdf = vault.getAbstractFileByPath("Library/dune-herbert-1965.pdf");
+    const lookup = lookupFor(
+      { "Library/dune-herbert-1965.pdf": ["Books/Dune (Herbert).md", "dune-herbert-1965.md", "Reading list.md"] },
+      { "Library/dune-herbert-1965.pdf": ["Books/Dune (Herbert).md"] },
+    );
+    assert.equal(await exporter.existingSidecarPath(vault, pdf, lookup), "Books/Dune (Herbert).md");
+    assert.equal(await exporter.writeSidecar(vault, pdf, index("Fear"), "callout", {}, [], lookup, false), "Books/Dune (Herbert).md");
+    assert.match(vault.text.get("Books/Dune (Herbert).md"), /> > - Fear #quote /);
+    assert.equal(vault.text.get("dune-herbert-1965.md"), stray, "the note made earlier is left alone");
+    assert.equal(vault.text.get("Reading list.md"), "- [[dune-herbert-1965.pdf]]\n", "a note that only mentions the PDF is never changed");
+  });
+
+  it("prefers the Attachments note over a same-named note", async () => {
+    const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune - Frank Herbert.md": BOOK, "Movies/Dune.md": "# The film\n" });
+    const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
+    const lookup = lookupFor({}, { "Library/Dune.pdf": ["Books/Dune - Frank Herbert.md"] });
+    assert.equal(await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], lookup, true), "Books/Dune - Frank Herbert.md");
+    assert.equal(vault.text.get("Movies/Dune.md"), "# The film\n");
+  });
+
+  it("doesn't add an empty section to a book note on an automatic update", async () => {
+    const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": "# Dune\n" });
+    const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
+    await exporter.writeSidecar(vault, pdf, index(), "callout", {}, [], undefined, false);
+    assert.deepEqual(vault.writes, []);
+  });
+
+  it("reads the PDF link from an Attachments value in any form", () => {
+    assert.deepEqual(exporter.attachmentTargets(["[[Library/Dune.pdf|Dune]]", "[Dune](Library/Dune%20Book.pdf)", "Dune.pdf", 3]), ["Library/Dune.pdf", "Library/Dune Book.pdf", "Dune.pdf"]);
+    assert.deepEqual(exporter.attachmentTargets("![[Dune.pdf]]"), ["Dune.pdf"]);
+    assert.equal(exporter.isAttachmentsKey("attachments.1"), true);
+    assert.equal(exporter.isAttachmentsKey("Related"), false);
   });
 
   it("adds the callout at the end of a book note that has none", () => {
