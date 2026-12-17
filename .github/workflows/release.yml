@@ -76,7 +76,9 @@ jobs:
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
           for attempt in 1 2 3 4; do
             if gh release view "${VERSION}" >/dev/null 2>&1; then
-              gh release upload "${VERSION}" dist/main.js dist/manifest.json dist/styles.css --clobber && exit 0
+              # A failed create can leave a draft behind, which BRAT doesn't see: publish it.
+              gh release upload "${VERSION}" dist/main.js dist/manifest.json dist/styles.css --clobber \
+                && gh release edit "${VERSION}" --draft=false --latest && exit 0
             elif [ "${attempt}" -le 1 ]; then
               gh release create "${VERSION}" dist/main.js dist/manifest.json dist/styles.css \
                 --target "${GITHUB_SHA}" --title "PDF Annotator ${VERSION}" --generate-notes && exit 0
