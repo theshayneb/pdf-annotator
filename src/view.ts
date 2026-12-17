@@ -25,6 +25,7 @@ import { compactText, locateQuote } from "./version-match";
 import { lookUpSelection, lookupSummary, lookupTag } from "./word-lookup";
 import { LookupPanel } from "./lookup-panel";
 import { TagSuggest } from "./tag-suggest";
+import { startsNewLine } from "./text-join";
 
 export const LUMEN_VIEW_TYPE = "lumen-pdf-mod-view";
 export type PdfTheme = "light" | "sepia" | "dark";
@@ -2378,6 +2379,7 @@ export class LumenPdfView extends FileView {
     const root = common.nodeType === Node.TEXT_NODE ? common.parentNode : common;
     const rects: DOMRect[] = [];
     let quote = "";
+    let previous: Node | null = null;
     if (!root) return { rects, quote };
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -2389,8 +2391,16 @@ export class LumenPdfView extends FileView {
       const part = doc.createRange();
       part.setStart(node, start);
       part.setEnd(node, end);
-      rects.push(...Array.from(part.getClientRects()));
-      quote += text.slice(start, end);
+      const partRects = Array.from(part.getClientRects());
+      const piece = text.slice(start, end);
+      // The text layer has one element per run of text, with no space at a
+      // line's end, so joining runs would glue the last word of one line to
+      // the first of the next ("andsophisticates"). Add a space at a line
+      // break, unless the line ends in a hyphen or either side has a space.
+      if (quote && startsNewLine(rects.at(-1), partRects[0], previous, node) && !/[\s\-\u00ad\u2010]$/.test(quote) && !/^\s/.test(piece)) quote += " ";
+      rects.push(...partRects);
+      quote += piece;
+      previous = node;
     }
     return { rects, quote };
   }

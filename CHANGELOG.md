@@ -2,6 +2,10 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.6 — 2026-12-17
+
+- **Fixed:** a highlight running over a line break glued the last word of one line to the first word of the next ("pedants andsophisticates"). A space now goes at each line break, except after a hyphen. Highlights made before this keep their text.
+
 ## 1.1.5 — 2026-12-17
 
 - **Your book note is found by its `Attachments` property.** A note that links the PDF in `Attachments` is the PDF's note, even when its name differs from the PDF's. Without one, a note named like the PDF is used, as before.
