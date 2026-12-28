@@ -405,8 +405,8 @@ class LumenSettingTab extends PluginSettingTab {
         control: { type: "toggle", key: "automaticPdfBackups", defaultValue: DEFAULT_SETTINGS.automaticPdfBackups },
       },
       {
-        name: "Keep exported sidecar notes up to date",
-        desc: "Once a PDF's annotations have been exported (to your book note named like the PDF, or to a sidecar note), rewrite it automatically a moment after each annotation change, using the heading order you chose. PDFs never exported are left alone. In your book note only the plugin's quotes are changed; a sidecar note keeps your properties and the text below its end marker. Updates are written by the device that runs background tasks, so notes change only after your edits reach it. Exporting by hand works on any device.",
+        name: "Add new highlights to the note automatically",
+        desc: "Once a PDF has a note (your book note, or one made by exporting), add each new highlight to it a moment after you make it. Nothing already in the note is ever changed or removed, so you can edit the note freely; a highlight you delete from the note isn't added back. PDFs without a note are left alone. Highlights are added by the device that runs background tasks, so they appear once your edits reach it. Exporting by hand works on any device.",
         control: { type: "toggle", key: "sidecarAutoUpdate", defaultValue: DEFAULT_SETTINGS.sidecarAutoUpdate },
       },
       {

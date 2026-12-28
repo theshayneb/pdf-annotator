@@ -15,7 +15,7 @@ import {
   ResolvedOutlineEntry,
   resolvePdfOutline,
 } from "./outline";
-import { existingSidecarPath, noteLayoutOf, ownSidecarPath, SidecarConflictError, SidecarLookup, sidecarLookupFor, writeSidecar } from "./annotation-export";
+import { existingSidecarPath, noteLayoutOf, NoteWrite, ownSidecarPath, SidecarConflictError, SidecarLookup, sidecarLookupFor, writeSidecar } from "./annotation-export";
 import { runsBackgroundTasks, syncSettled } from "./device";
 import { chooseColorOrder, chooseNoteLayout, NoteLayout } from "./note-layout";
 import { HighlightColorsModal } from "./highlight-colors";
@@ -724,13 +724,15 @@ export class LumenPdfView extends FileView {
   }
 
   /** Writes the annotations to the PDF's note: your book note named like it, or the plugin's own `<pdf name>.md`. */
-  async exportSidecar(byHand = false): Promise<string | null> {
+  async exportSidecar(byHand = false): Promise<NoteWrite | null> {
     window.clearTimeout(this.sidecarTimer);
     this.sidecarTimer = 0;
     if (!this.bundle || !this.bundleFile) return null;
-    const path = await writeSidecar(this.app.vault, this.bundleFile, this.index, await this.currentNoteLayout(), this.colorNames, this.colorOrder, this.sidecarLookup(), byHand);
+    const repository = this.bundle.repository;
+    const result = await writeSidecar(this.app.vault, this.bundleFile, this.index, await this.currentNoteLayout(), this.colorNames, this.colorOrder, this.sidecarLookup(), byHand, await repository.loadExported());
+    await repository.markExported(result.exported);
     this.refreshSidecarButton();
-    return path;
+    return result;
   }
 
   private scheduleExternalReload(): void {
@@ -888,18 +890,23 @@ export class LumenPdfView extends FileView {
     }
     if (await this.currentNoteLayout() === "by-color" && !(await this.chooseHeadingOrder("Export"))) return;
     const ownNote = await ownSidecarPath(this.app.vault, file, this.sidecarLookup());
-    const path = await this.exportSidecar(true);
-    if (!path) return;
+    const result = await this.exportSidecar(true);
+    if (!result) return;
+    const { path, added } = result;
+    const what = added === 0 ? `No new highlights to add to ${path}.` : `${added} ${added === 1 ? "highlight" : "highlights"} added to ${path}.`;
     if (ownNote && ownNote !== path) {
       // Annotations now go into your book note; the separate note made before is left alone.
-      new Notice(`Annotations added to ${path}. The separate note ${ownNote} made earlier is no longer updated; you can delete it.`, 12000);
+      new Notice(`${what} The separate note ${ownNote} made earlier is no longer updated; you can delete it.`, 12000);
     } else {
-      new Notice(`Annotations exported to ${path}`);
+      new Notice(what);
     }
     await this.openSidecar(path);
   }
 
-  /** Switches this PDF's note between headings by color and the quotes callout. */
+  /**
+   * Chooses the layout new highlights are added in. What is already in the
+   * note is never rewritten, so a note keeps any edits made to it.
+   */
   changeNoteLayout(): void {
     void (async () => {
       if (!this.bundle || !this.bundleFile) return;
@@ -908,13 +915,8 @@ export class LumenPdfView extends FileView {
       const layout = await chooseNoteLayout(this.app, file.basename, this.noteLayout ? current : null);
       if (!layout || file !== this.bundleFile) return;
       await this.rememberNoteLayout(layout);
-      if (!(await existingSidecarPath(this.app.vault, file, this.sidecarLookup()))) {
-        new Notice("Layout saved. It will be used when you export this PDF's note.");
-        return;
-      }
-      if (layout === "by-color" && !(await this.chooseHeadingOrder("Update note"))) return;
-      const path = await this.exportSidecar();
-      if (path) new Notice(`Updated ${path}`);
+      if (layout === "by-color" && !(await this.chooseHeadingOrder("Save"))) return;
+      new Notice("Layout saved. New highlights will be added this way; what's already in the note stays as it is.", 8000);
     })().catch(error => {
       console.error("Could not change the note layout", error);
       new Notice(error instanceof Error ? error.message : "Could not change the note layout.", 8000);
@@ -935,7 +937,7 @@ export class LumenPdfView extends FileView {
     }, delay);
   }
 
-  /** Rewrites the sidecar after a change, but only once it has been exported. */
+  /** Adds new highlights to the PDF's note after a change, but only once the note exists. */
   private async syncSidecar(): Promise<void> {
     this.sidecarTimer = 0;
     try {

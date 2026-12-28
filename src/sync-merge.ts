@@ -135,6 +135,8 @@ export interface PaletteFile {
   extras: Record<string, ExtraColorEntry>;
   order?: Stamped<string[]>;
   layout?: Stamped<string>;
+  /** Annotations already added to the PDF's note; only ever grows, so devices merge by union. */
+  exported?: string[];
 }
 
 export function emptyPalette(): PaletteFile {
@@ -174,6 +176,10 @@ export function readPaletteFile(value: unknown, normalizeColor: (color: string) 
   }
   const layout = source.layout as Partial<Stamped<unknown>> | undefined;
   if (layout && typeof layout.value === "string" && finite(layout.at)) palette.layout = { value: layout.value, at: layout.at as number };
+  if (Array.isArray(source.exported)) {
+    const ids = source.exported.filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (ids.length) palette.exported = Array.from(new Set(ids)).sort();
+  }
   return palette;
 }
 
@@ -185,6 +191,7 @@ export function mergePalettes(files: PaletteFile[]): PaletteFile {
     for (const [color, entry] of Object.entries(file.extras)) merged.extras[color] = newerStamp(merged.extras[color], entry)!;
     merged.order = newerStamp(merged.order, file.order);
     merged.layout = newerStamp(merged.layout, file.layout);
+    if (file.exported?.length) merged.exported = Array.from(new Set([...(merged.exported ?? []), ...file.exported])).sort();
   }
   return merged;
 }
@@ -251,7 +258,8 @@ export function recordPaletteEdit(own: PaletteFile, merged: PaletteFile, maxExtr
 /** A palette file as text, with keys sorted so the same content is always the same text. */
 export function serializePalette(palette: PaletteFile): string {
   const sorted = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
-  return `${JSON.stringify({ version: 1, names: sorted(palette.names), extras: sorted(palette.extras), order: palette.order, layout: palette.layout }, null, 2)}\n`;
+  const exported = palette.exported?.length ? Array.from(new Set(palette.exported)).sort() : undefined;
+  return `${JSON.stringify({ version: 1, names: sorted(palette.names), extras: sorted(palette.extras), order: palette.order, layout: palette.layout, exported }, null, 2)}\n`;
 }
 
 /**

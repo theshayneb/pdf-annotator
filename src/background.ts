@@ -165,7 +165,8 @@ export class BackgroundTasks {
         const palette = await repository.loadPalette();
         const layout = palette.layout ?? noteLayoutOf(await this.app.vault.cachedRead(note));
         try {
-          await writeSidecar(this.app.vault, pdf, index, layout, palette.names, palette.order, lookup);
+          const result = await writeSidecar(this.app.vault, pdf, index, layout, palette.names, palette.order, lookup, false, await repository.loadExported());
+          await repository.markExported(result.exported);
         } catch (error) {
           if (!(error instanceof SidecarConflictError)) throw error;
         }

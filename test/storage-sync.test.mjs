@@ -129,6 +129,20 @@ describe("the Quotes flag", () => {
   });
 });
 
+describe("highlights already added to the note", () => {
+  it("are remembered across devices, and marking them again writes nothing", async () => {
+    const vault = new MemoryVault();
+    const phone = repositoryOn(vault, device("phone001", false));
+    await phone.markExported(["a", "b"]);
+    const desktop = repositoryOn(vault, device("desktop1", true));
+    await desktop.markExported(["c"]);
+    assert.deepEqual([...(await phone.loadExported())].sort(), ["a", "b", "c"]);
+    const writes = vault.writes.length;
+    await desktop.markExported(["a", "c"]);
+    assert.equal(vault.writes.length, writes);
+  });
+});
+
 describe("opening a PDF", () => {
   it("writes nothing until there is something to save", async () => {
     const vault = new MemoryVault();

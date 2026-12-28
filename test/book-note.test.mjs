@@ -31,6 +31,7 @@ function makeVault(files) {
   for (const [path, content] of Object.entries(files)) add(path, content);
   const vault = {
     writes: [],
+    add,
     text,
     getName: () => "Vault",
     getMarkdownFiles: () => [...entries.values()].filter(file => file.extension === "md"),
@@ -73,13 +74,20 @@ const BOOK = [
   "",
 ].join("\n");
 
-describe("exporting into your book note", () => {
+/** Writes like the plugin does: remembers what was added, as the PDF's palette files would. */
+async function exportTo(vault, pdf, idx, layout, lookup, byHand = true, exported = new Set()) {
+  const result = await exporter.writeSidecar(vault, pdf, idx, layout, {}, [], lookup, byHand, exported);
+  for (const id of result.exported) exported.add(id);
+  return { ...result, exported };
+}
+
+describe("adding highlights to your book note", () => {
   it("adds the quotes to the book note's callout instead of making a new note", async () => {
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
-    const lookup = lookupFor({ "Library/Dune.pdf": ["Books/Dune.md"] });
-    const path = await exporter.writeSidecar(vault, pdf, index("Fear is the mind-killer", "The spice must flow"), "callout", {}, [], lookup, true);
+    const { path, added } = await exportTo(vault, pdf, index("Fear is the mind-killer", "The spice must flow"), "callout");
     assert.equal(path, "Books/Dune.md");
+    assert.equal(added, 2);
     assert.deepEqual(vault.writes, ["Books/Dune.md"], "no new note");
     const note = vault.text.get("Books/Dune.md");
     assert.ok(note.startsWith(BOOK.split("> > >")[0]), "properties and text above are unchanged");
@@ -91,70 +99,115 @@ describe("exporting into your book note", () => {
     assert.ok(note.includes("\n## Afterwards\n"), "the rest of the note stays");
   });
 
-  it("replaces its own lines on the next export, and writes nothing when nothing changed", async () => {
+  it("never changes a line you edited, and only adds new highlights", async () => {
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
-    await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], undefined, true);
-    await exporter.writeSidecar(vault, pdf, index("One", "Two"), "callout", {}, [], undefined, false);
-    const note = vault.text.get("Books/Dune.md");
-    assert.equal(note.match(/#quote/g).length, 2, "no duplicates");
-    assert.ok(note.includes("> > - A line I wrote myself"));
+    const first = await exportTo(vault, pdf, index("One"), "callout");
+    // You fix the line by hand.
+    vault.text.set("Books/Dune.md", vault.text.get("Books/Dune.md").replace("> > - One #quote", "> > - One, as I prefer it #quote"));
+    const edited = vault.text.get("Books/Dune.md");
     vault.writes.length = 0;
-    await exporter.writeSidecar(vault, pdf, index("One", "Two"), "callout", {}, [], undefined, false);
-    assert.deepEqual(vault.writes, []);
+    assert.equal((await exportTo(vault, pdf, index("One"), "callout", undefined, false, first.exported)).added, 0);
+    assert.deepEqual(vault.writes, [], "nothing written when nothing is new");
+    await exportTo(vault, pdf, index("One", "Two"), "callout", undefined, false, first.exported);
+    const note = vault.text.get("Books/Dune.md");
+    assert.ok(note.startsWith(edited.trimEnd().split("\n## Afterwards")[0]), "your edit is kept");
+    assert.equal(note.match(/> > - One/g).length, 1, "no duplicate");
+    assert.match(note, /> > - Two #quote /);
   });
 
-  it("uses marked headings by color, and switching layouts never lists a quote twice", async () => {
+  it("doesn't add back a highlight you deleted from the note", async () => {
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
-    await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], undefined, true);
-    await exporter.writeSidecar(vault, pdf, index("One"), "by-color", {}, [], undefined, true);
-    let note = vault.text.get("Books/Dune.md");
-    assert.ok(note.includes(exporter.BY_COLOR_START) && note.includes(exporter.BY_COLOR_END));
-    assert.equal(note.match(/^- One /gm)?.length, 1);
-    assert.equal(note.includes("#quote"), false);
-    assert.ok(note.includes("> > - A line I wrote myself"), "your own callout lines stay");
-    await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], undefined, false);
-    note = vault.text.get("Books/Dune.md");
-    assert.equal(note.includes(exporter.BY_COLOR_START), false);
-    assert.equal(note.match(/#quote/g).length, 1);
+    const { exported } = await exportTo(vault, pdf, index("One", "Two"), "callout");
+    vault.text.set("Books/Dune.md", vault.text.get("Books/Dune.md").split("\n").filter(line => !line.startsWith("> > - One")).join("\n"));
+    const before = vault.text.get("Books/Dune.md");
+    await exportTo(vault, pdf, index("One", "Two"), "callout", undefined, true, exported);
+    assert.equal(vault.text.get("Books/Dune.md"), before);
   });
 
-  it("prefers the book note over a separate note an earlier export made", async () => {
+  it("doesn't remove a line when its highlight is deleted from the PDF", async () => {
+    const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK });
+    const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
+    const { exported } = await exportTo(vault, pdf, index("One", "Two"), "callout");
+    const before = vault.text.get("Books/Dune.md");
+    await exportTo(vault, pdf, index("One"), "callout", undefined, false, exported);
+    assert.equal(vault.text.get("Books/Dune.md"), before);
+  });
+
+  it("adds by color under the right heading, inside the markers", async () => {
+    const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": "# Dune\n\nMy review.\n" });
+    const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
+    const { exported } = await exportTo(vault, pdf, index("One"), "by-color");
+    let note = vault.text.get("Books/Dune.md");
+    assert.ok(note.startsWith("# Dune\n\nMy review.\n\n" + exporter.BY_COLOR_START));
+    vault.text.set("Books/Dune.md", note.replace("- One", "- One (edited)") + "\nAfter the section.\n");
+    await exportTo(vault, pdf, index("One", "Two"), "by-color", undefined, false, exported);
+    note = vault.text.get("Books/Dune.md");
+    const lines = note.split("\n");
+    assert.equal(lines.filter(line => line.startsWith("# <span")).length, 1, "one heading for the color");
+    const one = lines.findIndex(line => line.startsWith("- One (edited)"));
+    assert.match(lines[one + 1], /^- Two /, "added under the same heading");
+    assert.ok(lines.findIndex(line => line.startsWith("%% PDF Annotator highlights: end")) > one + 1, "inside the markers");
+    assert.ok(note.endsWith("\nAfter the section.\n"), "text after the section stays");
+  });
+
+  it("adds a heading for a new color, before the end marker", () => {
+    const note = ["%% PDF Annotator highlights: start %%", "", "# Yellow", "", "- a", "", "%% PDF Annotator highlights: end %%", ""].join("\n");
+    assert.equal(exporter.addByColor(note, [{ heading: "# Blue", lines: ["- b"], color: "" }]),
+      ["%% PDF Annotator highlights: start %%", "", "# Yellow", "", "- a", "", "# Blue", "", "- b", "", "%% PDF Annotator highlights: end %%", ""].join("\n"));
+  });
+
+  it("prefers the book note over a separate note an earlier export made, and leaves that note alone", async () => {
     const stray = "---\nRelated: \"[[Library/Dune.pdf|Dune.pdf]]\"\n---\n\n*No annotations yet.*\n\n%% lumen-sidecar-end: anything you write below this line is kept when the sidecar is re-exported %%\n";
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK, "Dune.md": stray });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
     const lookup = lookupFor({ "Library/Dune.pdf": ["Books/Dune.md", "Dune.md"] });
-    // Automatic updates go to the book note too, not to the earlier note.
     assert.equal(await exporter.existingSidecarPath(vault, pdf, lookup), "Books/Dune.md");
-    assert.equal(await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], lookup, false), "Books/Dune.md");
-    assert.equal(vault.text.get("Dune.md"), stray, "the earlier note is left alone");
-    assert.equal(await exporter.existingSidecarPath(vault, pdf, lookup), "Books/Dune.md");
+    assert.equal((await exportTo(vault, pdf, index("One"), "callout", lookup, false)).path, "Books/Dune.md");
+    assert.equal(vault.text.get("Dune.md"), stray);
     assert.equal(await exporter.ownSidecarPath(vault, pdf, lookup), "Dune.md");
+  });
+
+  it("adds every highlight to a book note made after an earlier note had them", async () => {
+    const vault = makeVault({ "Library/Dune.pdf": "" });
+    const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
+    const { exported } = await exportTo(vault, pdf, index("One"), "callout");
+    vault.add("Books/Dune.md", BOOK);
+    await exportTo(vault, pdf, index("One"), "callout", undefined, false, exported);
+    assert.match(vault.text.get("Books/Dune.md"), /> > - One #quote /);
   });
 
   it("picks the same-named note that links to the PDF when there are several", async () => {
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK, "Movies/Dune.md": "# The film\n" });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
-    const path = await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], lookupFor({ "Library/Dune.pdf": ["Books/Dune.md"] }), true);
+    const { path } = await exportTo(vault, pdf, index("One"), "callout", lookupFor({ "Library/Dune.pdf": ["Books/Dune.md"] }));
     assert.equal(path, "Books/Dune.md");
     assert.equal(vault.text.get("Movies/Dune.md"), "# The film\n");
   });
 
-  it("still makes its own note when there is no book note", async () => {
+  it("makes its own note when there is no book note, then only adds to it", async () => {
     const vault = makeVault({ "Library/Dune.pdf": "" });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
-    assert.equal(await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], undefined, true), "Dune.md");
-    assert.ok(vault.text.get("Dune.md").includes("%% lumen-sidecar-end"));
+    const first = await exportTo(vault, pdf, index("One"), "by-color");
+    assert.equal(first.path, "Dune.md");
+    vault.text.set("Dune.md", vault.text.get("Dune.md").replace("- One", "- One, rewritten by me") + "My thoughts.\n");
+    await exportTo(vault, pdf, index("One", "Two"), "by-color", undefined, false, first.exported);
+    const note = vault.text.get("Dune.md");
+    assert.ok(note.includes("- One, rewritten by me"));
+    assert.match(note, /- Two /);
+    assert.ok(note.endsWith("My thoughts.\n"));
   });
 
-  it("lists highlights saved with the Tag button in the book note's Quotes property", async () => {
-    const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK });
+  it("adds to an older sidecar without markers, under its headings", async () => {
+    const old = "---\nRelated: \"[[Library/Dune.pdf|Dune.pdf]]\"\n---\n\n# <span style=\"color: #ffd43b\">Custom color `#ffd43b`</span>\n\n- One *([pg. 1](obsidian://lumen-pdf-mod?vault=Vault&file=Library%2FDune.pdf&annotation=h0))*\n\n%% lumen-sidecar-end: anything you write below this line is kept when the sidecar is re-exported %%\nMine\n";
+    const vault = makeVault({ "Library/Dune.pdf": "", "Dune.md": old });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
-    await exporter.writeSidecar(vault, pdf, index("TAG:Fear is the mind-killer", "Not tagged"), "callout", {}, [], undefined, true);
-    const note = vault.text.get("Books/Dune.md");
-    assert.ok(note.startsWith('---\nAttachments:\n  - "[[Library/Dune.pdf]]"\nQuotes:\n  - "Fear is the mind-killer #quote #dune"\n---\n'));
-    assert.equal(note.includes("Not tagged #quote\""), false);
+    const { exported } = await exportTo(vault, pdf, index("One", "Two"), "by-color", undefined, false);
+    assert.deepEqual([...exported].sort(), ["Dune.md\th0", "Dune.md\th1"]);
+    const note = vault.text.get("Dune.md");
+    assert.ok(note.includes("annotation=h0))*\n- Two "));
+    assert.ok(note.endsWith("re-exported %%\nMine\n"));
   });
 
   it("uses the note whose Attachments property links the PDF, even when its name differs", async () => {
@@ -166,24 +219,24 @@ describe("exporting into your book note", () => {
       { "Library/dune-herbert-1965.pdf": ["Books/Dune (Herbert).md"] },
     );
     assert.equal(await exporter.existingSidecarPath(vault, pdf, lookup), "Books/Dune (Herbert).md");
-    assert.equal(await exporter.writeSidecar(vault, pdf, index("Fear"), "callout", {}, [], lookup, false), "Books/Dune (Herbert).md");
+    assert.equal((await exportTo(vault, pdf, index("Fear"), "callout", lookup, false)).path, "Books/Dune (Herbert).md");
     assert.match(vault.text.get("Books/Dune (Herbert).md"), /> > - Fear #quote /);
-    assert.equal(vault.text.get("dune-herbert-1965.md"), stray, "the note made earlier is left alone");
-    assert.equal(vault.text.get("Reading list.md"), "- [[dune-herbert-1965.pdf]]\n", "a note that only mentions the PDF is never changed");
+    assert.equal(vault.text.get("dune-herbert-1965.md"), stray);
+    assert.equal(vault.text.get("Reading list.md"), "- [[dune-herbert-1965.pdf]]\n");
   });
 
   it("prefers the Attachments note over a same-named note", async () => {
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune - Frank Herbert.md": BOOK, "Movies/Dune.md": "# The film\n" });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
     const lookup = lookupFor({}, { "Library/Dune.pdf": ["Books/Dune - Frank Herbert.md"] });
-    assert.equal(await exporter.writeSidecar(vault, pdf, index("One"), "callout", {}, [], lookup, true), "Books/Dune - Frank Herbert.md");
+    assert.equal((await exportTo(vault, pdf, index("One"), "callout", lookup)).path, "Books/Dune - Frank Herbert.md");
     assert.equal(vault.text.get("Movies/Dune.md"), "# The film\n");
   });
 
-  it("doesn't add an empty section to a book note on an automatic update", async () => {
+  it("writes nothing to a book note on an automatic update when there is nothing to add", async () => {
     const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": "# Dune\n" });
     const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
-    await exporter.writeSidecar(vault, pdf, index(), "callout", {}, [], undefined, false);
+    await exportTo(vault, pdf, index(), "callout", undefined, false);
     assert.deepEqual(vault.writes, []);
   });
 
@@ -194,7 +247,20 @@ describe("exporting into your book note", () => {
     assert.equal(exporter.isAttachmentsKey("Related"), false);
   });
 
-  it("adds the callout at the end of a book note that has none", () => {
-    assert.equal(exporter.updateQuotesCallout("# Dune\n", ["> > - x"]), "# Dune\n\n> > > [!quotenew] Quotes & References\n> > - x\n");
+  it("adds Tag-button highlights to Quotes, and never removes or changes entries", async () => {
+    const vault = makeVault({ "Library/Dune.pdf": "", "Books/Dune.md": BOOK });
+    const pdf = vault.getAbstractFileByPath("Library/Dune.pdf");
+    const { exported } = await exportTo(vault, pdf, index("TAG:Fear is the mind-killer", "Not tagged"), "callout");
+    let note = vault.text.get("Books/Dune.md");
+    assert.ok(note.startsWith('---\nAttachments:\n  - "[[Library/Dune.pdf]]"\nQuotes:\n  - "Fear is the mind-killer #quote #dune"\n---\n'));
+    assert.equal(note.includes("Not tagged #quote\""), false);
+    vault.text.set("Books/Dune.md", note.replace('"Fear is the mind-killer #quote #dune"', '"Fear is the mind killer #quote #dune"'));
+    await exportTo(vault, pdf, index("Not tagged", "TAG:Fear is the mind-killer", "TAG:The spice"), "callout", undefined, false, exported);
+    note = vault.text.get("Books/Dune.md");
+    assert.ok(note.startsWith('---\nAttachments:\n  - "[[Library/Dune.pdf]]"\nQuotes:\n  - "Fear is the mind killer #quote #dune"\n  - "The spice #quote #dune"\n---\n'));
+  });
+
+  it("adds the callout at the end of a note that has none", () => {
+    assert.equal(exporter.addToQuotesCallout("# Dune\n", ["> > - x"]), "# Dune\n\n> > > [!quotenew] Quotes & References\n> > - x\n");
   });
 });

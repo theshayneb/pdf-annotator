@@ -2,6 +2,15 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.7 — 2026-12-28
+
+- **The note is yours to edit.** The plugin no longer rewrites anything in a PDF's note (your book note or its own note). It only **adds** highlights that aren't in the note yet, at the end of the Quotes callout or under their color's heading. Lines you edit stay as you wrote them, and lines you delete aren't added back. A highlight deleted from the PDF keeps its line in the note, and later changes to a highlight's note or tags don't change its line.
+  - Which highlights a note already has is remembered per note and shared by every device.
+  - The plugin's own note is created with every highlight the first time; after that it's treated the same way. Text below its end marker no longer has to stay there to be kept.
+  - The `Quotes` property only gets new entries; entries already there are never changed or removed.
+  - **Change note layout** now only sets how new highlights are added; it doesn't rewrite the note.
+  - The setting is now **Add new highlights to the note automatically**.
+
 ## 1.1.6 — 2026-12-17
 
 - **Fixed:** a highlight running over a line break glued the last word of one line to the first word of the next ("pedants andsophisticates"). A space now goes at each line break, except after a hyphen. Highlights made before this keep their text.

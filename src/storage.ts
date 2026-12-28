@@ -600,6 +600,28 @@ export class AnnotationRepository {
     await this.editPalette({ layout });
   }
 
+  /** Annotations already added to this PDF's note, on any device. */
+  async loadExported(): Promise<Set<string>> {
+    return new Set((await this.mergedPalette()).exported ?? []);
+  }
+
+  /** Remembers that these annotations are in the PDF's note, so they are never added again (nothing is written when already known). */
+  async markExported(ids: Iterable<string>): Promise<void> {
+    const merged = new Set((await this.mergedPalette()).exported ?? []);
+    const fresh = Array.from(new Set(ids)).filter(id => id && !merged.has(id));
+    if (!fresh.length) return;
+    const ownText = await this.readIfExists(this.palettePath);
+    let own = emptyPalette();
+    if (ownText !== null) {
+      try { own = readPaletteFile(JSON.parse(ownText), color => normalizeColorOrder([color])[0] ?? null); } catch { /* rewritten below */ }
+    }
+    own.exported = Array.from(new Set([...(own.exported ?? []), ...fresh])).sort();
+    const text = serializePalette(own);
+    if (text === ownText) return;
+    await this.prepareForWrite();
+    await this.vault.adapter.write(this.palettePath, text);
+  }
+
   async loadExtraColors(): Promise<string[]> {
     return (await this.loadPalette()).extras;
   }
