@@ -2,6 +2,10 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.8 — 2026-12-29
+
+- **Run background tasks on this device** now stays off on a computer. Obsidian threw away the stored "off", so the switch came back on after a restart. If you had turned it off, turn it off once more.
+
 ## 1.1.7 — 2026-12-28
 
 - **The note is yours to edit.** The plugin no longer rewrites anything in a PDF's note (your book note or its own note). It only **adds** highlights that aren't in the note yet, at the end of the Quotes callout or under their color's heading. Lines you edit stay as you wrote them, and lines you delete aren't added back. A highlight deleted from the PDF keeps its line in the note, and later changes to a highlight's note or tags don't change its line.

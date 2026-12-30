@@ -34,8 +34,16 @@ class MemoryVault {
 
 /** A device: its own local storage, with background tasks on or off. */
 function device(id, background) {
-  const local = new Map([["pdf-annotator:device-id", id], ["pdf-annotator:background-tasks", background]]);
-  return { loadLocalStorage: key => local.get(key) ?? null, saveLocalStorage: (key, value) => local.set(key, value) };
+  const local = new Map([["pdf-annotator:device-id", id], ["pdf-annotator:background-tasks", background ? "on" : "off"]]);
+  return localApp(local);
+}
+
+/** Like Obsidian, removes the key for any falsy value, `false` included. */
+function localApp(local = new Map()) {
+  return {
+    loadLocalStorage: key => local.get(key) ?? null,
+    saveLocalStorage: (key, value) => { if (value) local.set(key, value); else local.delete(key); },
+  };
 }
 
 const FOLDER = "Utilities/PDF Annotator/bundles/sha256/" + "a".repeat(64);
@@ -57,6 +65,19 @@ function repositoryOn(vault, app) {
   deviceModule.initDevice(app);
   return new storage.AnnotationRepository(vault, FOLDER, "a".repeat(64), "Book.pdf");
 }
+
+describe("the background tasks switch", () => {
+  it("stays off on a desktop after a restart", () => {
+    const app = localApp();
+    deviceModule.initDevice(app);
+    assert.equal(deviceModule.runsBackgroundTasks(), true);
+    deviceModule.setRunsBackgroundTasks(false);
+    deviceModule.initDevice(app);
+    assert.equal(deviceModule.runsBackgroundTasks(), false);
+    deviceModule.setRunsBackgroundTasks(true);
+    assert.equal(deviceModule.runsBackgroundTasks(), true);
+  });
+});
 
 describe("annotations shared by three devices", () => {
   it("merges every device's own journal, so offline edits arriving late lose nothing", async () => {

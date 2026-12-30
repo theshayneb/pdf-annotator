@@ -44,14 +44,18 @@ export function currentDeviceId(): string {
 /**
  * Whether this device runs background tasks (sidecar updates, storage tidying,
  * recovery copies). On by default for desktop, off for phones and tablets.
+ *
+ * Stored as "on" or "off": Obsidian removes a stored `false`, so the switch
+ * came back on after a restart. Up to 1.1.7 `true` was stored.
  */
 export function runsBackgroundTasks(): boolean {
   const stored: unknown = app?.loadLocalStorage(BACKGROUND_KEY);
-  return typeof stored === "boolean" ? stored : Platform.isDesktopApp;
+  if (stored === "on" || stored === true) return true;
+  return stored === "off" ? false : Platform.isDesktopApp;
 }
 
 export function setRunsBackgroundTasks(value: boolean): void {
-  app?.saveLocalStorage(BACKGROUND_KEY, value);
+  app?.saveLocalStorage(BACKGROUND_KEY, value ? "on" : "off");
 }
 
 /** Called on every vault change, so background work can wait for Sync to go quiet. */
