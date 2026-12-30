@@ -2417,3 +2417,91 @@ body.lumod-tag-suggest-open .suggestion-container,
 body:has(.lumod-mark-editor) .suggestion-container {
   z-index: 1100;
 }
+
+/*
+ * Headings fold the settings under them. What's inside a heading lines up with
+ * the heading's text, one step further in per level. Obsidian pads headings but
+ * not the rows under them, so its padding is taken off.
+ */
+.vertical-tab-content .setting-item.setting-item-heading.lumod-settings-heading {
+  padding: var(--size-4-1) 0;
+  margin: var(--size-4-3) 0 var(--size-4-2);
+}
+
+.vertical-tab-content .setting-item.setting-item-heading.lumod-settings-heading.is-nested {
+  margin-top: var(--size-4-1);
+}
+
+.vertical-tab-content .setting-item.setting-item-heading.lumod-settings-heading.is-collapsed {
+  margin-bottom: 0;
+}
+
+.lumod-settings-heading .setting-item-info {
+  cursor: pointer;
+  user-select: none;
+}
+
+.lumod-settings-heading .setting-item-info:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+  border-radius: var(--radius-s);
+}
+
+.lumod-settings-heading .setting-item-name {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.lumod-settings-heading.is-nested .setting-item-name {
+  font-size: var(--font-ui-small);
+}
+
+.lumod-settings-heading .setting-item-description {
+  font-size: var(--font-ui-smaller);
+  padding-inline-start: calc(var(--icon-s) + var(--size-4-2));
+}
+
+/* In line with the switches of the settings below it. */
+.lumod-settings-heading .setting-item-control {
+  padding-inline-start: var(--size-4-2);
+  padding-inline-end: var(--size-4-4);
+}
+
+.lumod-settings-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 120ms ease;
+}
+
+.lumod-settings-chevron svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}
+
+.lumod-settings-heading.is-collapsed .lumod-settings-chevron {
+  transform: rotate(-90deg);
+}
+
+.lumod-settings-body {
+  margin-inline-start: calc(var(--icon-s) + var(--size-4-2));
+}
+
+/* Phones: less room, so a smaller step. */
+.is-phone .lumod-settings-body {
+  margin-inline-start: var(--size-4-2);
+}
+
+.is-phone .lumod-settings-heading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.is-phone .lumod-settings-heading .setting-item-control {
+  width: auto;
+}
+
+.lumod-settings-buttons {
+  display: flex;
+  gap: var(--size-4-2);
+}

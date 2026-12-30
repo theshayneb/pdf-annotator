@@ -1,6 +1,6 @@
 {
   "name": "lumen-pdf-annotator-mod",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "private": true,
   "description": "Fork of Lumen PDF Annotator with colour views and sidecar Markdown export.",
   "repository": {
@@ -17,7 +17,7 @@
     "test:outline": "node --test test/tag-suggest.test.mjs test/outline-accuracy.test.mjs",
     "lint": "eslint .",
     "build": "tsc --noEmit --skipLibCheck && node esbuild.config.mjs production",
-    "test": "node --test test/sync-merge.test.mjs test/storage-sync.test.mjs test/book-note.test.mjs test/quotes-property.test.mjs test/tag-suggest.test.mjs test/outline-accuracy.test.mjs"
+    "test": "node --test test/sync-merge.test.mjs test/storage-sync.test.mjs test/book-note.test.mjs test/quotes-property.test.mjs test/tag-suggest.test.mjs test/outline-accuracy.test.mjs test/settings-screen.test.mjs"
   },
   "keywords": [
     "obsidian-plugin"
@@ -31,6 +31,7 @@
     "eslint-plugin-obsidianmd": "^0.4.0",
     "globals": "^17.6.0",
     "jiti": "^2.6.1",
+    "jsdom": "^25.0.1",
     "obsidian": "1.13.1",
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.59.1"

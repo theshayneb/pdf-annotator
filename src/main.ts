@@ -1,15 +1,15 @@
-import { FuzzySuggestModal, Modal, normalizePath, Notice, ObsidianProtocolData, Platform, Plugin, PluginSettingTab, TFile } from "obsidian";
-import type { SettingDefinitionItem } from "obsidian";
+import { FuzzySuggestModal, Modal, normalizePath, Notice, ObsidianProtocolData, Platform, Plugin, TFile } from "obsidian";
 import { LUMEN_PROTOCOL_ACTION } from "./links";
 import { disposePdfRuntime } from "./pdf-runtime";
 import { BackgroundTasks } from "./background";
-import { initDevice, runsBackgroundTasks, setRunsBackgroundTasks, syncStatusText } from "./device";
+import { initDevice } from "./device";
 import { AnnotationBundleInfo, BundleInfo, STORAGE_FOLDER, exportAnnotationBundle, listAnnotationBundles, listBundles, restoreBundle, verifyBundle } from "./storage";
+import { PdfSettingTab } from "./settings-tab";
 import { mergeSettings } from "./sync-merge";
 import { InterfaceTheme, LumenPdfView, LUMEN_VIEW_TYPE, PdfTheme } from "./view";
 import { PdfViewStateManager } from "./view-state";
 
-interface LumenSettings {
+export interface LumenSettings {
   defaultViewer: boolean;
   pdfTheme: PdfTheme;
   interfaceTheme: InterfaceTheme;
@@ -142,7 +142,7 @@ export default class LumenPdfPlugin extends Plugin {
     this.addReaderCommand("import-legacy-annotations", "Import legacy annotations for this PDF", view => view.importLegacyAnnotations(true));
     this.addCommand({ id: "verify-pdf-backups", name: "Verify all PDF backup checksums", callback: () => void this.verifyAllBackups() });
     this.addCommand({ id: "restore-backed-up-pdf", name: "Restore a backed-up PDF", callback: () => void this.chooseBackupToRestore() });
-    this.addSettingTab(new LumenSettingTab(this));
+    this.addSettingTab(new PdfSettingTab(this, () => new AnnotationExportModal(this).open()));
 
     this.registerEvent(this.app.workspace.on("layout-change", () => this.viewState.attachAll()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
@@ -345,117 +345,6 @@ class BackupRestoreModal extends FuzzySuggestModal<BundleInfo> {
     const file = await restoreBundle(this.plugin.app.vault, item);
     new Notice(`Restored ${file.path}`);
     await this.plugin.app.workspace.getLeaf(true).openFile(file);
-  }
-}
-
-class LumenSettingTab extends PluginSettingTab {
-  constructor(private readonly plugin: LumenPdfPlugin) {
-    super(plugin.app, plugin);
-  }
-
-  getSettingDefinitions(): SettingDefinitionItem[] {
-    return [
-      {
-        type: "group",
-        heading: "This device",
-        items: [
-          {
-            name: "Run background tasks on this device",
-            desc: "Keeps sidecar notes up to date and tidies annotation storage. Turn this on for one always-on computer and off on phones and tablets. Saved on this device only, never synced. Default: on for desktop, off for mobile.",
-            control: { type: "toggle", key: "backgroundTasks", defaultValue: Platform.isDesktopApp },
-          },
-          {
-            name: "Background status",
-            render: setting => {
-              const last = this.plugin.background.lastRun();
-              const when = last ? `last run ${new Date(last).toLocaleString()}` : "not run yet on this device";
-              setting.setDesc(runsBackgroundTasks() ? `Status: ${syncStatusText()} · ${when}` : "Off on this device. Your changes here are saved and merged by the device that runs background tasks.");
-            },
-          },
-        ],
-      },
-      {
-        name: "Make PDF Annotator the default PDF viewer",
-        desc: "Open PDFs in PDF Annotator after the next Obsidian restart.",
-        control: { type: "toggle", key: "defaultViewer", defaultValue: DEFAULT_SETTINGS.defaultViewer },
-      },
-      {
-        name: "PDF theme",
-        desc: "Use this document theme for every PDF Annotator reader.",
-        control: { type: "dropdown", key: "pdfTheme", options: { light: "Light", sepia: "Sepia", dark: "Dark" }, defaultValue: DEFAULT_SETTINGS.pdfTheme },
-      },
-      {
-        name: "Interface theme",
-        desc: "Theme for PDF Annotator's toolbar, panels, and editors. The PDF pages keep the PDF theme.",
-        control: { type: "dropdown", key: "interfaceTheme", options: { dark: "Dark", light: "Light", pdf: "Match PDF theme" }, defaultValue: DEFAULT_SETTINGS.interfaceTheme },
-      },
-      {
-        name: "Open the annotations panel automatically",
-        desc: "Show the annotations panel whenever a PDF opens. It stays closed on phones, where it would cover the page.",
-        control: { type: "toggle", key: "openAnnotationsPanel", defaultValue: DEFAULT_SETTINGS.openAnnotationsPanel },
-      },
-      {
-        name: "Legacy annotation folder",
-        desc: "Look here for older Markdown annotation notes that target the open PDF.",
-        control: { type: "text", key: "legacyAnnotationFolder", placeholder: "PDF annotations", defaultValue: DEFAULT_SETTINGS.legacyAnnotationFolder },
-      },
-      {
-        name: "Create automatic PDF recovery copies",
-        desc: "Copy each opened PDF into PDF Annotator's recovery storage in the background. Only the device that runs background tasks makes copies. Keep this off for the smoothest large-PDF and cloud-vault performance.",
-        control: { type: "toggle", key: "automaticPdfBackups", defaultValue: DEFAULT_SETTINGS.automaticPdfBackups },
-      },
-      {
-        name: "Add new highlights to the note automatically",
-        desc: "Once a PDF has a note (your book note, or one made by exporting), add each new highlight to it a moment after you make it. Nothing already in the note is ever changed or removed, so you can edit the note freely; a highlight you delete from the note isn't added back. PDFs without a note are left alone. Highlights are added by the device that runs background tasks, so they appear once your edits reach it. Exporting by hand works on any device.",
-        control: { type: "toggle", key: "sidecarAutoUpdate", defaultValue: DEFAULT_SETTINGS.sidecarAutoUpdate },
-      },
-      {
-        name: "Export annotations",
-        desc: `Choose annotated PDFs and export each one as a readable Markdown note in ${STORAGE_FOLDER}/exports/.`,
-        render: setting => {
-          setting.addButton(button => button.setButtonText("Choose PDFs to export").onClick(() => new AnnotationExportModal(this.plugin).open()));
-        },
-      },
-    ];
-  }
-
-  getControlValue(key: string): unknown {
-    if (key === "backgroundTasks") return runsBackgroundTasks();
-    if (key === "defaultViewer") return this.plugin.settings.defaultViewer;
-    if (key === "pdfTheme") return this.plugin.settings.pdfTheme;
-    if (key === "interfaceTheme") return this.plugin.settings.interfaceTheme;
-    if (key === "openAnnotationsPanel") return this.plugin.settings.openAnnotationsPanel;
-    if (key === "legacyAnnotationFolder") return this.plugin.settings.legacyAnnotationFolder;
-    if (key === "automaticPdfBackups") return this.plugin.settings.automaticPdfBackups;
-    if (key === "sidecarAutoUpdate") return this.plugin.settings.sidecarAutoUpdate;
-    return undefined;
-  }
-
-  setControlValue(key: string, value: unknown): void | Promise<void> {
-    if (key === "backgroundTasks" && typeof value === "boolean") {
-      setRunsBackgroundTasks(value);
-      if (value) void this.plugin.background.tick();
-      return;
-    }
-    if (key === "defaultViewer" && typeof value === "boolean") {
-      return this.plugin.updateSetting("defaultViewer", value).then(() => {
-        new Notice("Restart Obsidian to apply the PDF viewer change.");
-      });
-    }
-    if (key === "pdfTheme" && isPdfTheme(value)) return this.plugin.setPdfTheme(value);
-    if (key === "interfaceTheme" && isInterfaceTheme(value)) return this.plugin.setInterfaceTheme(value);
-    if (key === "openAnnotationsPanel" && typeof value === "boolean") {
-      return this.plugin.updateSetting("openAnnotationsPanel", value);
-    }
-    if (key === "legacyAnnotationFolder" && typeof value === "string") {
-      return this.plugin.updateSetting("legacyAnnotationFolder", value.trim().replace(/^\/+|\/+$/g, "") || "PDF annotations");
-    }
-    if (key === "automaticPdfBackups" && typeof value === "boolean") {
-      return this.plugin.updateSetting("automaticPdfBackups", value);
-    }
-    if (key === "sidecarAutoUpdate" && typeof value === "boolean") {
-      return this.plugin.updateSetting("sidecarAutoUpdate", value);
-    }
   }
 }
 

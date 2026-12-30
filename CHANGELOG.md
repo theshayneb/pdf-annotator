@@ -2,6 +2,11 @@
 
 All notable changes to PDF Annotator (formerly Lumen PDF Annotator Mod) are documented here. Entries from 1.0.19 and earlier come from the upstream Lumen PDF Annotator.
 
+## 1.1.9 — 2026-12-29
+
+- The settings page has the same layout as the owner's other plugins: **This device**, **Reading**, **Highlights in notes** and **Advanced**, with the old annotation folder under **More**. Every heading folds, each device remembers which ones you've folded, and **Expand all** and **Collapse all** are at the top. Nothing you've set changes.
+- Obsidian's settings search no longer finds these settings, because it only covers pages that Obsidian draws itself, and those can't fold.
+
 ## 1.1.8 — 2026-12-29
 
 - **Run background tasks on this device** now stays off on a computer. Obsidian threw away the stored "off", so the switch came back on after a restart. If you had turned it off, turn it off once more.

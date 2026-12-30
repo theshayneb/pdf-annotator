@@ -36,7 +36,7 @@
 >   ```
 >
 >   `Related` is the only frontmatter property it adds: a link to the PDF the note belongs to. The plugin only adds to a note that has this link to the same PDF *and* the `%% lumen-sidecar-end … %%` line, so your own notes are never touched. The **first** link in `Related` decides which PDF the note belongs to, so to move an existing sidecar to a new version of the PDF, put the new PDF first in its `Related` list. Everything in the sidecar is yours to edit.
-> - **Dark interface by default.** The toolbar, panels, and editors use a dark theme while PDF pages stay light. Change it under **Settings → Interface theme** (Dark, Light, or Match PDF theme).
+> - **Dark interface by default.** The toolbar, panels, and editors use a dark theme while PDF pages stay light. Change it under **Settings → Reading → Interface theme** (Dark, Light, or Match PDF theme).
 
 Read, search, highlight, and annotate PDFs inside Obsidian with a calm interface designed to stay out of the document's way.
 
@@ -168,13 +168,15 @@ Previous page, next page, page-note placement, annotation checkpoint, export, le
 
 ### Backup, export, and migration commands
 
-- **Export annotations for this PDF** writes a readable Markdown file under `Utilities/PDF Annotator/exports/`. In **Settings → Lumen PDF Annotator → Export annotations**, choose individual annotated PDFs or select all filtered matches and export them together. Each PDF gets a separate, uniquely named Markdown note with the source PDF path, page headings, quoted highlight text, attached notes, tags, and links back to the exact annotation. Multi-page highlights stay grouped with their one associated note. Exports do not include raw recovery JSON and do not change the source PDFs.
+- **Export annotations for this PDF** writes a readable Markdown file under `Utilities/PDF Annotator/exports/`. In **Settings → PDF Annotator → Highlights in notes → Export annotations**, choose individual annotated PDFs or select all filtered matches and export them together. Each PDF gets a separate, uniquely named Markdown note with the source PDF path, page headings, quoted highlight text, attached notes, tags, and links back to the exact annotation. Multi-page highlights stay grouped with their one associated note. Exports do not include raw recovery JSON and do not change the source PDFs.
 - **Save an annotation checkpoint** saves this device's recent changes; on the device that runs background tasks it also compacts every device's journals into the snapshot.
 - **Verify all PDF backup checksums** checks every local backup against its SHA-256 identity.
 - **Restore a backed-up PDF** verifies the checksum before creating a non-destructive copy under `Utilities/PDF Annotator/recovered/`.
 - **Import legacy annotations for this PDF** explicitly imports compatible user-owned annotation data when present and uses stable IDs to prevent duplicates. Lumen does not scan every Markdown note when a PDF opens.
 
 ## Settings
+
+Every heading folds, and each device remembers which ones you've folded. Settings you rarely need are under **More** in their part of the page, or under **Advanced**.
 
 **Make Lumen the default PDF viewer** is enabled initially. Disable it if you want to keep Obsidian's built-in PDF view and open selected PDFs through Lumen's command instead. Restart Obsidian after changing this setting. **PDF theme** sets the persistent light, sepia, or dark reading theme. **Create automatic PDF recovery copies** is disabled by default; enable it only if you want a background bundle copy in addition to your source PDF.
 
